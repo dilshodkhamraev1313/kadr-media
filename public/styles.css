@@ -1001,3 +1001,10 @@ body {
   .ag-row .ag-src { grid-column: 1 / 3; }
 }
 .rep-input { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border-soft); background: var(--surface); color: inherit; font: inherit; text-align: center; }
+.fol-row { display: grid; grid-template-columns: 90px minmax(0,1fr) minmax(0,1fr) 80px; gap: 8px; align-items: end; padding: 8px 0; border-bottom: 1px solid var(--border-soft); }
+.fol-row label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; opacity: .85; }
+.fol-row input { width: 100%; min-width: 0; }
+.fol-row input:disabled { opacity: .55; }
+.fol-name { align-self: center; }
+.fol-growth { text-align: right; align-self: center; }
+.fol-hist { font-size: 12px; padding: 4px 0 8px; }

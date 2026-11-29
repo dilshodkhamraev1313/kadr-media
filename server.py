@@ -1160,6 +1160,9 @@ def init_db():
     conn.execute(f"""CREATE TABLE IF NOT EXISTS report_items (
         id {pk}, client TEXT, kind TEXT DEFAULT 'boshqa', label TEXT, qty INTEGER DEFAULT 0,
         source TEXT DEFAULT '', sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1, start_ym TEXT DEFAULT '')""")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS report_followers (
+        id {pk}, project TEXT, platform TEXT, ym TEXT, start_count INTEGER, end_count INTEGER,
+        updated_by TEXT, updated_at TEXT)""")
     conn.execute(f"""CREATE TABLE IF NOT EXISTS report_done (
         id {pk}, item_id INTEGER, ym TEXT, qty INTEGER DEFAULT 0, updated_by TEXT, updated_at TEXT)""")
     conn.execute(f"""CREATE TABLE IF NOT EXISTS report_log (
@@ -7013,6 +7016,85 @@ def _report_client_month(conn, client, ym):
     }
 
 
+# Oylik obunachilar hisoboti: rahbar oy oxiridagi obunachilar sonini kiritadi; keyingi oyning boshi — shu son.
+FOLLOWER_PLATFORMS = [("instagram", "Instagram"), ("telegram", "Telegram"), ("youtube", "YouTube"), ("tiktok", "TikTok")]
+
+
+def _follower_month(rows, ym):
+    """rows: {ym: (start, end)}. Qaytaradi (boshi, oxiri, o'sish, boshi_qulflangan)."""
+    prev = rows.get(_ym_add(ym, -1))
+    cur = rows.get(ym)
+    locked = bool(prev and prev[1] is not None)
+    start = prev[1] if locked else (cur[0] if cur else None)
+    end = cur[1] if cur else None
+    growth = (end - start) if (start is not None and end is not None) else None
+    return start, end, growth, locked
+
+
+def _report_followers(conn, project, ym):
+    data = {}
+    for r in conn.execute("SELECT platform, ym, start_count, end_count FROM report_followers WHERE project=? ORDER BY id",
+                          (project,)).fetchall():
+        data.setdefault(r["platform"], {})[r["ym"]] = (r["start_count"], r["end_count"])
+    out = []
+    for key, label in FOLLOWER_PLATFORMS:
+        rows = data.get(key, {})
+        start, end, growth, locked = _follower_month(rows, ym)
+        history = []
+        for back in range(5, -1, -1):
+            m = _ym_add(ym, -back)
+            g = _follower_month(rows, m)[2]
+            if g is not None:
+                history.append({"ym": m, "growth": g})
+        out.append({"platform": key, "label": label, "start": start, "end": end, "growth": growth,
+                    "startLocked": locked, "history": history})
+    return out
+
+
+def _follower_total_growth(followers):
+    vals = [f["growth"] for f in followers if f["growth"] is not None]
+    return sum(vals) if vals else None
+
+
+def api_report_followers_save(user, b):
+    if user["role"] not in REPORT_ROLES:
+        return {"error": "Ruxsat yo'q"}, 403
+    client = (b.get("client") or "").strip()
+    ym = (b.get("ym") or "").strip() or uz_today().strftime("%Y-%m")
+
+    def num(v):
+        if v is None or str(v).strip() == "":
+            return None
+        n = int(str(v).replace(" ", ""))
+        if n < 0 or n > 1_000_000_000:
+            raise ValueError
+        return n
+
+    conn = get_db()
+    if not _report_can_access(conn, user, client):
+        conn.close()
+        return {"error": "Bu mijoz sizning loyihangiz emas"}, 403
+    parsed = []
+    for v in (b.get("values") or []):
+        if v.get("platform") not in dict(FOLLOWER_PLATFORMS):
+            continue
+        try:
+            parsed.append((v["platform"], num(v.get("start")), num(v.get("end"))))
+        except (ValueError, TypeError):
+            conn.close()
+            return {"error": "Obunachilar sonini to'g'ri kiriting (faqat butun son)"}, 400
+    for platform, start, end in parsed:
+        conn.execute("DELETE FROM report_followers WHERE project=? AND platform=? AND ym=?", (client, platform, ym))
+        if start is None and end is None:
+            continue
+        conn.execute("INSERT INTO report_followers (project, platform, ym, start_count, end_count, updated_by, updated_at) "
+                     "VALUES (?,?,?,?,?,?,?)", (client, platform, ym, start, end, user["name"], now_local()))
+    log_audit(conn, user["name"], "obunachilar sonini kiritdi", f"{client} {ym}")
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
 def api_report_overview(user, ym=None):
     if user["role"] not in REPORT_ROLES:
         return {"error": "Ruxsat yo'q"}, 403
@@ -7043,6 +7125,7 @@ def api_report_overview(user, ym=None):
                         "hidden": rep["unplanned"]})
         else:
             out.append({"client": c, "clientName": client_of.get(c, ""), "hasAgreement": False})
+        out[-1]["followersGrowth"] = _follower_total_growth(_report_followers(conn, c, ym))
     conn.close()
     return {"ym": ym, "clients": out, "kinds": REPORT_KINDS, "sources": REPORT_SOURCES}
 
@@ -7059,6 +7142,7 @@ def api_report_month(user, client, ym=None):
     rep = _report_client_month(conn, client, ym)
     for it in rep["items"] + rep["unplanned"]:
         it["manual"] = it.get("manual", _report_manual_count(conn, it["id"], ym))
+    rep["followers"] = _report_followers(conn, client, ym)
     conn.close()
     rep["kinds"] = REPORT_KINDS
     rep["sources"] = REPORT_SOURCES
@@ -11381,6 +11465,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(api_clear_attendance(user, b))
         if path == "/api/reports/agreement":
             return self._json(api_report_agreement_save(user, b or {}))
+        if path == "/api/reports/followers":
+            return self._json(api_report_followers_save(user, b or {}))
         if path == "/api/reports/done":
             return self._json(api_report_done_save(user, b or {}))
         if path == "/api/reports/send-image":

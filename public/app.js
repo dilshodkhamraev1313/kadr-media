@@ -4074,6 +4074,23 @@ let REP_YM = '';
 let REP_CLIENT = '';
 const REP_YELLOW = '#F5B301', REP_GREEN = '#22C55E', REP_GRAY = '#E3DED5';
 
+const fmtNum = (n) => String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const fmtGrowth = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmtNum(n);
+
+function followersFormHTML(r) {
+  const rows = (r.followers || []).map((f) => `
+    <div class="fol-row" data-platform="${f.platform}">
+      <b class="fol-name">${esc(f.label)}</b>
+      <label>Oy boshida<input class="rep-input fol-start" type="number" inputmode="numeric" min="0" value="${f.start === null ? '' : f.start}" ${f.startLocked ? 'disabled title="O\'tgan oy oxiridagi sondan olinadi"' : ''} /></label>
+      <label>Oy oxirida<input class="rep-input fol-end" type="number" inputmode="numeric" min="0" value="${f.end === null ? '' : f.end}" /></label>
+      <span class="fol-growth" style="color:${f.growth > 0 ? REP_GREEN : 'inherit'}">${f.growth === null ? '<span class="muted">—</span>' : `<b>${fmtGrowth(f.growth)}</b>`}</span>
+    </div>
+    ${f.history.length > 1 ? `<div class="muted fol-hist">${f.history.map((h) => `${esc(UZ_YM(h.ym).split(' ')[0])}: <b>${fmtGrowth(h.growth)}</b>`).join(' · ')}</div>` : ''}`).join('');
+  return `<div class="sec-label" style="margin:18px 0 4px">📈 Obunachilar (shu oyda qancha obunachi keldi)</div>
+    <p class="muted" style="margin-bottom:6px">Oy oxiridagi obunachilar sonini yozing. Birinchi marta «Oy boshida»gi sonni ham yozing, keyingi oylarda u o'tgan oy oxiridan o'zi olinadi. Mijozda yo'q tarmoqni bo'sh qoldiring.</p>
+    <div>${rows}</div>`;
+}
+
 function repBarHTML(i) {
   const max = Math.max(i.target, i.done, 1);
   const inPlan = Math.min(i.done, i.target);
@@ -4099,12 +4116,14 @@ async function viewReports() {
       <div class="mrow"><span>Reja bajarilishi</span><b>${c.totalDone} / ${c.totalTarget} · ${c.planPct}%</b></div>
       ${c.totalExtra ? `<div class="mrow"><span style="color:${REP_GREEN}">Ortiqcha ish</span><b style="color:${REP_GREEN}">+${c.totalExtra}</b></div>` : ''}
       ${c.totalShort ? `<div class="mrow"><span class="muted">Qolgan (keyingi oyga ko'chadi)</span><b>${c.totalShort}</b></div>` : ''}
+      ${c.followersGrowth !== null && c.followersGrowth !== undefined ? `<div class="mrow"><span>👥 Obunachi o'sishi</span><b style="color:${c.followersGrowth > 0 ? REP_GREEN : 'inherit'}">${fmtGrowth(c.followersGrowth)}</b></div>` : ''}
       ${c.behind && c.behind.length ? `<div class="pc-problem soft" style="margin-top:8px">⚠️ Orqada: ${esc(c.behind.join(', '))}</div>` : ''}
     </div>` : `
-    <div class="team-card" style="opacity:.75">
+    <div class="team-card rep-card" data-client="${esc(c.client)}" style="cursor:pointer;opacity:.75">
       <div class="team-name">${esc(c.client)}</div>
       ${c.clientName ? `<div class="muted" style="font-size:12px">📁 ${esc(c.clientName)}</div>` : ''}
       <div class="muted" style="margin:8px 0">Kelishuv kiritilmagan</div>
+      ${c.followersGrowth !== null && c.followersGrowth !== undefined ? `<div class="mrow"><span>👥 Obunachi o'sishi</span><b style="color:${c.followersGrowth > 0 ? REP_GREEN : 'inherit'}">${fmtGrowth(c.followersGrowth)}</b></div>` : ''}
       ${isCeo ? `<button class="btn-ghost sm rep-setup" data-client="${esc(c.client)}">⚙️ Kelishuvni kiritish</button>` : ''}
     </div>`).join('');
   $('#content').innerHTML = `
@@ -4118,7 +4137,7 @@ async function viewReports() {
     <div class="cards-grid">${cards || emptyState('Mijozlar yo\'q')}</div>`;
   $('#rep_ym').addEventListener('change', (e) => { REP_YM = e.target.value; render(); });
   $$('.rep-card').forEach((el) => el.addEventListener('click', () => { REP_CLIENT = el.dataset.client; render(); }));
-  $$('.rep-setup').forEach((b) => b.addEventListener('click', () => openAgreementModal(b.dataset.client)));
+  $$('.rep-setup').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); openAgreementModal(b.dataset.client); }));
   const nb = $('#rep_new');
   if (nb) nb.addEventListener('click', () => openAgreementModal(''));
 }
@@ -4153,8 +4172,9 @@ async function viewReportClient(ym) {
       <div class="sec-label" style="margin:14px 0 4px">✏️ Shu oyda nima qancha qilindi</div>
       <p class="muted" style="margin-bottom:6px">Har ish turi uchun shu oyda <b>jami</b> nechta ish qilinganini yozing, so'ng «Saqlash»ni bosing. Hisobot avtomatik yangilanadi.</p>
       <div>${formRows || emptyState('Kelishuv kiritilmagan' + (isCeo ? '' : ' — CEO kiritishi kerak'))}</div>
+      ${followersFormHTML(r)}
       <div class="field-row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
-        ${all.length ? `<button class="btn-save" id="rep_save">💾 Saqlash</button>` : ''}
+        <button class="btn-save" id="rep_save">💾 Saqlash</button>
         <button class="btn-ghost" id="rep_dl">📥 Rasm yuklab olish</button>
         ${isCeo ? `<button class="btn-primary" id="rep_send">📤 Guruhga yuborish</button>` : ''}
         ${isCeo ? `<button class="btn-ghost" id="rep_edit">⚙️ Kelishuv</button>` : ''}
@@ -4164,8 +4184,11 @@ async function viewReportClient(ym) {
   const sv = $('#rep_save');
   if (sv) sv.addEventListener('click', async () => {
     sv.disabled = true;
-    const values = $$('.rep-input').map((el) => ({ item_id: parseInt(el.dataset.id, 10), qty: Math.max(parseInt(el.value || '0', 10) || 0, 0) }));
-    const x = await api('/api/reports/done', { method: 'POST', body: JSON.stringify({ client: r.client, ym, values }) });
+    const values = $$('.rep-input[data-id]').map((el) => ({ item_id: parseInt(el.dataset.id, 10), qty: Math.max(parseInt(el.value || '0', 10) || 0, 0) }));
+    const followers = $$('.fol-row').map((row) => ({ platform: row.dataset.platform,
+      start: row.querySelector('.fol-start').value, end: row.querySelector('.fol-end').value }));
+    let x = await api('/api/reports/followers', { method: 'POST', body: JSON.stringify({ client: r.client, ym, values: followers }) });
+    if (!(x && x.error) && values.length) x = await api('/api/reports/done', { method: 'POST', body: JSON.stringify({ client: r.client, ym, values }) });
     sv.disabled = false;
     if (x && x.error) { toast('⚠️ ' + x.error); return; }
     toast('✅ Saqlandi'); render();
@@ -4245,8 +4268,13 @@ function drawReportCanvas(r) {
   const GREEN = '#22C55E', GREEN2 = '#4ADE80', YEL = REP_YELLOW;
   const rows = r.items;
   const hasExtra = r.totalExtra > 0;
-  const rowH = 176, gap = 18, heroH = hasExtra ? 380 : 290;
-  const H = 190 + 24 + heroH + 36 + rows.length * (rowH + gap) + 150;
+  const fol = (r.followers || []).filter((f) => f.growth !== null);
+  const folHist = fol.slice().sort((a, b) => b.history.length - a.history.length)[0];
+  const showHist = !!(folHist && folHist.history.length > 1);
+  const folH = fol.length ? 100 + fol.length * 124 + (showHist ? 270 : 0) : 0;
+  const folUp = fol.some((f) => f.growth > 0);
+  const rowH = 176, gap = 18, heroH = rows.length ? (hasExtra ? 380 : 290) : 0;
+  const H = 190 + 24 + (heroH ? heroH + 36 : 0) + rows.length * (rowH + gap) + (folH ? folH + gap : 0) + 150;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d');
   g.fillStyle = BG; g.fillRect(0, 0, W, H);
@@ -4263,7 +4291,9 @@ function drawReportCanvas(r) {
   // ---- asosiy blok (hero)
   let y = 190 + 24;
   const hx = PAD, hw = W - 2 * PAD;
-  if (hasExtra) {
+  if (!rows.length) {
+    /* kelishuv yo'q — faqat obunachilar bloki chiziladi */
+  } else if (hasExtra) {
     const gr = g.createLinearGradient(hx, y, hx + hw, y + heroH);
     gr.addColorStop(0, '#0B6B35'); gr.addColorStop(1, '#22C55E');
     g.fillStyle = gr; roundRect(g, hx, y, hw, heroH, 36); g.fill();
@@ -4293,7 +4323,7 @@ function drawReportCanvas(r) {
     g.fillStyle = YEL; g.font = `900 170px ${FONT}`; g.fillText(r.planPct + '%', hx + 44, y + 190);
     g.fillStyle = '#fff'; g.font = `800 40px ${FONT}`; g.fillText('kelishuv bajarildi', hx + 44, y + 244);
   }
-  y += heroH + 36;
+  if (heroH) y += heroH + 36;
 
   // ---- ish turlari
   rows.forEach((i) => {
@@ -4354,9 +4384,42 @@ function drawReportCanvas(r) {
     y += rowH + gap;
   });
 
+  // ---- obunachilar o'sishi
+  if (folH) {
+    g.fillStyle = CARD; roundRect(g, hx, y, hw, folH, 28); g.fill();
+    const ix = hx + 30, iw = hw - 60;
+    g.fillStyle = '#fff'; g.font = `800 34px ${FONT}`; g.fillText('📈 OBUNACHILAR O\'SISHI', ix, y + 62);
+    let fy = y + 100;
+    fol.forEach((f) => {
+      g.fillStyle = '#fff'; g.font = `700 36px ${FONT}`; g.fillText(f.label, ix, fy + 44);
+      g.fillStyle = MUTED; g.font = `600 28px ${FONT}`; g.fillText(`${fmtNum(f.start)}  →  ${fmtNum(f.end)} obunachi`, ix, fy + 88);
+      g.textAlign = 'right';
+      if (f.growth > 0) { g.save(); g.shadowColor = GREEN; g.shadowBlur = 22; g.fillStyle = GREEN2; }
+      else { g.save(); g.fillStyle = MUTED; }
+      g.font = `900 76px ${FONT}`; g.fillText(fmtGrowth(f.growth), ix + iw, fy + 80); g.restore();
+      g.textAlign = 'left';
+      fy += 124;
+    });
+    if (showHist) {
+      const h = folHist.history, maxG = Math.max(...h.map((x) => x.growth), 1);
+      g.fillStyle = MUTED; g.font = `600 24px ${FONT}`; g.fillText(`${folHist.label}: oyma-oy kelgan obunachilar`, ix, fy + 34);
+      const slot = iw / h.length, barW = Math.min(slot * 0.6, 110), base = fy + 215;
+      h.forEach((x, k) => {
+        const cx = ix + slot * k + slot / 2, bh = Math.max(Math.round(120 * Math.max(x.growth, 0) / maxG), 6);
+        const isCur = x.ym === r.ym;
+        g.fillStyle = isCur ? GREEN : TRACK; roundRect(g, cx - barW / 2, base - bh, barW, bh, Math.min(12, bh / 2)); g.fill();
+        g.textAlign = 'center';
+        g.fillStyle = isCur ? GREEN2 : '#fff'; g.font = `800 26px ${FONT}`; g.fillText(fmtGrowth(x.growth), cx, base - bh - 12);
+        g.fillStyle = MUTED; g.font = `600 22px ${FONT}`; g.fillText(UZ_YM(x.ym).split(' ')[0], cx, base + 32);
+        g.textAlign = 'left';
+      });
+    }
+    y += folH + gap;
+  }
+
   // ---- pastki qism
-  g.fillStyle = hasExtra ? GREEN2 : MUTED; g.font = `700 30px ${FONT}`; g.textAlign = 'center';
-  g.fillText(hasExtra ? 'Biz va\'dadan ko\'proq qilamiz 💪' : 'Har oy sizning loyihangiz ustida', W / 2, y + 40);
+  g.fillStyle = (hasExtra || folUp) ? GREEN2 : MUTED; g.font = `700 30px ${FONT}`; g.textAlign = 'center';
+  g.fillText(hasExtra ? 'Biz va\'dadan ko\'proq qilamiz 💪' : folUp ? 'Auditoriyangiz o\'sib bormoqda 🚀' : 'Har oy sizning loyihangiz ustida', W / 2, y + 40);
   g.fillStyle = '#5B6376'; g.font = `500 22px ${FONT}`;
   g.fillText('Kadr Media · avtomatik hisobot', W / 2, y + 86); g.textAlign = 'left';
   return cv;
