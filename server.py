@@ -911,7 +911,7 @@ def uz_today():
     return uz_now().date()
 
 
-def send_telegram(text, chat_id=None, thread_id=None):
+def send_telegram(text, chat_id=None, thread_id=None, buttons=None):
     """Telegram'ga xabar yuboradi (fon oqimida, xatolar yutiladi).
     chat_id berilmasa — jamoa guruhiga, berilsa — o'sha shaxsga (masalan CEOga).
     thread_id — guruh ichidagi aniq topic'ga (masalan CRM "LID" topic)."""
@@ -930,6 +930,8 @@ def send_telegram(text, chat_id=None, thread_id=None):
             }
             if thread_id:
                 payload["message_thread_id"] = thread_id
+            if buttons:  # [(matn, url), ...] — har biri alohida qatorda inline tugma
+                payload["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u}] for t, u in buttons]}
             req = urllib.request.Request(
                 url, data=json.dumps(payload).encode("utf-8"),
                 headers={"Content-Type": "application/json"}
@@ -4341,6 +4343,7 @@ def _public_lead_akademiya(name, phone, interest, utm):
 # ------------------------------------------------------------
 #  Kadr Studio — Meta (Instagram) lid-forma → Make.com → shu yer
 # ------------------------------------------------------------
+DASHBOARD_PUBLIC_URL = os.environ.get("DASHBOARD_PUBLIC_URL", "https://kadr-media.onrender.com").strip().rstrip("/")
 STUDIO_LEAD_TOKEN = os.environ.get("STUDIO_LEAD_TOKEN", "").strip()
 # Token o'zi emas, faqat sha256 xeshi (env bo'lmasa ham ishlaydi; tokenni tiklab bo'lmaydi)
 STUDIO_LEAD_TOKEN_SHA256 = os.environ.get("STUDIO_LEAD_TOKEN_SHA256", "a6a0e3af993e024a86dbd99aaab0e4914c746faa076015cc336063c93e5e865d").strip()
@@ -4402,7 +4405,8 @@ def api_studio_lead(tok, b):
         f"🎬 <b>Kadr Studio — yangi lid keldi!</b>\n👤 {esc_(name)}\n📞 {esc_(phone)}"
         f"{' ⚠️ <i>raqam to‘liq emas</i>' if bad_phone else ''}{lines}\n\n"
         f"@musfira_25 — lid keldi, tezroq qo'ng'iroq qiling 📲",
-        thread_id=thread)
+        thread_id=thread,
+        buttons=[("📋 CRMda ochish", f"{DASHBOARD_PUBLIC_URL}/#crm-{lid}")])
     return {"ok": True}
 
 

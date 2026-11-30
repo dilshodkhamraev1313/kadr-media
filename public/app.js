@@ -258,6 +258,15 @@ async function startApp() {
   try { RANKS = await api('/api/ranks'); } catch (e) { RANKS = { ranks: [], prices: {}, step: 100 }; }
   buildNav();
   VIEW = NAV_FOR(ME.role)[0].view;
+  // Telegram "CRMda ochish" tugmasi: /#crm-<lid> → CRM bo'limi + o'sha lid kartasi
+  const m = (location.hash || '').match(/^#crm(?:-(\d+))?$/);
+  if (m && NAV_FOR(ME.role).some((n) => n.view === 'crm')) {
+    VIEW = 'crm';
+    history.replaceState(null, '', location.pathname + location.search);
+    await render();
+    if (m[1]) openLeadDetailModal(m[1]);
+    return;
+  }
   render();
 }
 
