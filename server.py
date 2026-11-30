@@ -7250,10 +7250,16 @@ def api_report_agreement_get(user, client):
 
 
 def api_report_send_image(user, b):
-    """Hisobot rasmini (brauzerda chizilgan) jamoa Telegram guruhiga yuboradi."""
-    if user["role"] != "ceo":
-        return {"error": "Faqat CEO"}, 403
+    """Hisobot rasmini (brauzerda chizilgan) jamoa Telegram guruhiga yuboradi.
+    CEO va koordinator — hamma loyiha; loyiha rahbari — faqat o'z loyihasi."""
+    if user["role"] not in REPORT_ROLES:
+        return {"error": "Ruxsat yo'q"}, 403
     client = (b.get("client") or "").strip()
+    conn = get_db()
+    allowed = _report_can_access(conn, user, client)
+    conn.close()
+    if not allowed:
+        return {"error": "Bu mijoz sizning loyihangiz emas"}, 403
     ym = (b.get("ym") or "").strip()
     data = b.get("image") or ""
     if "," in data:
@@ -7267,7 +7273,7 @@ def api_report_send_image(user, b):
     if len(img) < 1000 or len(img) > 9_000_000:
         return {"error": "Rasm hajmi noto'g'ri"}, 400
     mime = "image/png" if "png" in head else "image/jpeg"
-    caption = f"📊 <b>{client}</b> — {ym} oylik hisobot"
+    caption = f"📊 <b>{html.escape(client)}</b> — {html.escape(ym)} oylik hisobot\n👤 Yubordi: {html.escape(user['name'])}"
     ok = send_telegram_photo(img, caption, filename="hisobot." + ("png" if mime.endswith("png") else "jpg"), mime=mime)
     if not ok:
         return {"error": "Telegramga yuborib bo'lmadi (token/guruh sozlamasini tekshiring)"}, 502

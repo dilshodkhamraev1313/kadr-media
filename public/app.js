@@ -4185,7 +4185,7 @@ async function viewReportClient(ym) {
       <div class="field-row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
         <button class="btn-save" id="rep_save">💾 Saqlash</button>
         <button class="btn-ghost" id="rep_dl">📥 Rasm yuklab olish</button>
-        ${isCeo ? `<button class="btn-primary" id="rep_send">📤 Guruhga yuborish</button>` : ''}
+        <button class="btn-primary" id="rep_send">📤 Guruhga yuborish</button>
         ${isCeo ? `<button class="btn-ghost" id="rep_edit">⚙️ Kelishuv</button>` : ''}
       </div>
     </div>`;
