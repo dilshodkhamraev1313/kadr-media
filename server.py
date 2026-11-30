@@ -394,6 +394,13 @@ ATTENDANCE_ONTIME_BACKFILL = {
     "Sardor": ["2026-10-28"],
     "Gulmira": ["2026-10-28"],
 }
+# CEO qarori bilan Fiksaga QAYTA YOZILGAN ish kunlari (kelmagan yoki brif yozilmagani uchun hisobga kirmagan).
+# Faqat Fiksaga ta'sir qiladi; davomat tarixi o'zgarmaydi. Kun allaqachon hisoblangan bo'lsa, ikki marta sanalmaydi.
+# 2026-11-30: Shodiya — noyabrning hisoblanmagan hamma kunlari (30.11 brifi kechiksa ham).
+FIKSA_RESTORE = {
+    "Shodiya": ("2026-11-03", "2026-11-04", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12",
+                "2026-11-13", "2026-11-17", "2026-11-18", "2026-11-27", "2026-11-30"),
+}
 # Brif (ertangi reja) talabi shu sanagacha (shu kun ham) qo'llanmaydi — yangi xodim tizimni bilmagan davr.
 BRIEF_GRACE_UNTIL = {"Fazliddin": "2026-10-09"}
 # Brif (ertangi reja) umuman talab qilinmaydigan xodimlar: Hakima (ssenarist, 2026-11-18, CEO qarori).
@@ -6751,9 +6758,13 @@ def compute_salary(conn, name, rate, ym=None):
             _miss = set(brief_missed)
             _unclosed = set(_unclosed_days(conn, name, today)) - _miss
             _att = [x for x in _dd["on_time"] + _dd["late"]]
-            came = len([x for x in _att if x not in _miss and x not in _unclosed])
-            lost_brief = len([x for x in _att if x in _miss])
-            lost_close = len([x for x in _att if x in _unclosed])
+            _counted = {x for x in _att if x not in _miss and x not in _unclosed}
+            _restored = {x for x in FIKSA_RESTORE.get(name, ())
+                         if x.startswith(today.strftime("%Y-%m")) and x <= today.isoformat() and x not in _counted
+                         and datetime.date.fromisoformat(x).weekday() != 6}
+            came = len(_counted) + len(_restored)
+            lost_brief = len([x for x in _att if x in _miss and x not in _restored])
+            lost_close = len([x for x in _att if x in _unclosed and x not in _restored])
             daily = amt / wd if wd else 0
             full_fmt = "{:,}".format(amt).replace(",", " ")
             amt = min(int(round(daily * came)), amt)  # oylikdan hech qachon oshmasin
@@ -6762,6 +6773,8 @@ def compute_salary(conn, name, rate, ym=None):
                 lbl += f" (brif yozilmagan {lost_brief} kun hisobga kirmadi)"
             if lost_close:
                 lbl += f" (kun yopilmagan {lost_close} kun hisobga kirmadi)"
+            if _restored:
+                lbl += f" (shundan {len(_restored)} kun CEO qarori bilan yozildi)"
             kind = "auto"
         elif label == "Intizom" and name in ATTENDANCE_USERS:
             _dd = _month_attendance_days(conn, name, today)
