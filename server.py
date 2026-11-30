@@ -911,7 +911,7 @@ def uz_today():
     return uz_now().date()
 
 
-def send_telegram(text, chat_id=None, thread_id=None, buttons=None):
+def send_telegram(text, chat_id=None, thread_id=None, buttons=None, fallback=False):
     """Telegram'ga xabar yuboradi (fon oqimida, xatolar yutiladi).
     chat_id berilmasa — jamoa guruhiga, berilsa — o'sha shaxsga (masalan CEOga).
     thread_id — guruh ichidagi aniq topic'ga (masalan CRM "LID" topic)."""
@@ -919,24 +919,50 @@ def send_telegram(text, chat_id=None, thread_id=None, buttons=None):
     if not TELEGRAM_BOT_TOKEN or not target:
         return
 
+    def _try(th, btns):
+        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+        payload = {
+            "chat_id": target,
+            "text": text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        if th:
+            payload["message_thread_id"] = th
+        if btns:  # [(matn, url), ...] — har biri alohida qatorda inline tugma
+            payload["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u}] for t, u in btns]}
+        req = urllib.request.Request(
+            url, data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"}
+        )
+        try:
+            urllib.request.urlopen(req, timeout=15)
+            return True
+        except urllib.error.HTTPError as e:
+            try:
+                body = e.read().decode("utf-8", "replace")[:300]
+            except Exception:
+                body = ""
+            print(f"[telegram] xato {e.code} (thread={th}, tugma={bool(btns)}): {body}", flush=True)
+        except Exception as e:
+            print(f"[telegram] xato (thread={th}): {type(e).__name__}: {e}", flush=True)
+        return False
+
     def _send():
         try:
-            url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-            payload = {
-                "chat_id": target,
-                "text": text,
-                "parse_mode": "HTML",
-                "disable_web_page_preview": True,
-            }
-            if thread_id:
-                payload["message_thread_id"] = thread_id
-            if buttons:  # [(matn, url), ...] — har biri alohida qatorda inline tugma
-                payload["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u}] for t, u in buttons]}
-            req = urllib.request.Request(
-                url, data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"}
-            )
-            urllib.request.urlopen(req, timeout=10)
+            # fallback=True (muhim xabarlar, masalan lid): tugmasiz, so'ng topic'siz qayta urinamiz — xabar yo'qolmasin
+            attempts = [(thread_id, buttons)]
+            if fallback:
+                attempts += [(thread_id, None), (None, None)] if buttons else [(None, None)]
+                if not thread_id:
+                    attempts = [a for a in attempts if a != (None, None)] + [(None, None)]
+            seen = []
+            for a in attempts:
+                if a in seen:
+                    continue
+                seen.append(a)
+                if _try(*a):
+                    return
         except Exception:
             pass  # bildirishnoma muvaffaqiyatsiz bo'lsa ham ilova ishlashda davom etadi
 
@@ -4406,7 +4432,7 @@ def api_studio_lead(tok, b):
         f"{' ⚠️ <i>raqam to‘liq emas</i>' if bad_phone else ''}{lines}\n\n"
         f"@musfira_25 — lid keldi, tezroq qo'ng'iroq qiling 📲",
         thread_id=thread,
-        buttons=[("📋 CRMda ochish", f"{DASHBOARD_PUBLIC_URL}/#crm-{lid}")])
+        buttons=[("📋 CRMda ochish", f"{DASHBOARD_PUBLIC_URL}/#crm-{lid}")], fallback=True)
     return {"ok": True}
 
 
