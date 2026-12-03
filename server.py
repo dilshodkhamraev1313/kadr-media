@@ -7600,7 +7600,7 @@ def _employee_month_report(conn, name, ym, rate, editor_names):
             lines.append(f"   • {c['label']}: {som(c['amount'])}")
         total, paid, remaining = sal["total"], sal["paid"], sal["remaining"]
     else:
-        s = editor_summary(conn, name)
+        s = editor_summary(conn, name, ym)
         lines.append("   Lavozim: Montajchi (dona-hisobda)")
         lines.append(f"   • Montaj puli: {som(s['montajEarned'])}")
         if s["reelsQuotaPenalty"]:
