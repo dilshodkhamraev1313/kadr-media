@@ -5967,17 +5967,88 @@ def _find_project(projects, cfg_name):
     return None
 
 
+# ---- O'tgan oy uchun loyiha holatini tiklash -------------------------------------------------
+# «Loyihalar»dagi hisoblagichlar oy almashganda yangi davrga o'tkaziladi (done − prev_done = 0), shuning
+# uchun o'tgan oyning Rahbarlik puli va Kechikish jarimasini JONLI holatdan hisoblasak noto'g'ri chiqadi
+# (Rahbarlik nolga tushadi, jarima esa bekorga paydo bo'ladi). O'tgan oy uchun yopilgan davrlar jurnalidan
+# (project_period_log) foydalanamiz: unda har davr natijasi yozib qo'yilgan.
+def _is_past_month(ym):
+    return ym < uz_today().strftime("%Y-%m")
+
+
+def _mid_month(d_from, d_to):
+    """Ikki sana (ISO) oralig'ining o'rtasi tushgan oy 'YYYY-MM'."""
+    a = datetime.date.fromisoformat(d_from)
+    b = datetime.date.fromisoformat(d_to)
+    return (a + (b - a) / 2).strftime("%Y-%m")
+
+
+def _log_period_month(l):
+    pto = (l["period_to"] or "")[:10]
+    pfrom = (l["period_from"] or "")[:10]
+    if not pto:
+        return None
+    try:
+        if pfrom:
+            return _mid_month(pfrom, pto)
+        return (datetime.date.fromisoformat(pto) - datetime.timedelta(days=15)).strftime("%Y-%m")
+    except ValueError:
+        return None
+
+
+def _project_state_for_month(conn, p, ym):
+    """Loyiha `ym` oyida qanday holatda bo'lgan: {plan, done{col: n}, self_post, self_script, known}.
+    1) shu oyga tushgan yopilgan davrlar (jurnal); 2) hali yopilmagan joriy davr shu oyga tushsa — jonli hisoblagich;
+    Shu oyga tegishli ma'lumot topilmasa (known=False) — loyiha jarima/rahbarlik hisobiga kirmaydi."""
+    cols = DONE_COLS
+    st = {"plan": 0, "done": {c: 0 for c in cols}, "self_post": bool(p.get("self_post")),
+          "self_script": bool(p.get("self_script")), "known": False}
+    rows = [l for l in conn.execute(
+        "SELECT * FROM project_period_log WHERE project_id=? ORDER BY id", (p["id"],)).fetchall()
+        if _log_period_month(l) == ym]
+    for l in rows:
+        st["known"] = True
+        st["plan"] = l["plan"] or 0
+        st["self_post"] = bool(l["self_post"])
+        st["self_script"] = bool(l["self_script"])
+        for c in cols:
+            st["done"][c] += l[c] or 0
+    if st["known"]:
+        return st
+    start = (p.get("prev_period") or "")[:10]
+    today = uz_today()
+    try:
+        open_month = _mid_month(start, today.isoformat()) if start else today.strftime("%Y-%m")
+    except ValueError:
+        open_month = today.strftime("%Y-%m")
+    if open_month == ym:
+        st["known"] = True
+        st["plan"] = p.get("plan") or 0
+        for c in cols:
+            st["done"][c] = max((p.get(c) or 0) - (p.get("prev_" + c) or 0), 0)
+    return st
+
+
+def _frozen_in_month(p, ym):
+    """Muzlatilgan va muzlatilgan sana shu oydan keyin emas (keyingi oyda muzlatilgan bo'lsa, shu oyda faol edi)."""
+    return bool(p.get("frozen")) and ((p.get("frozen_at") or "")[:7] or "0000-00") <= ym
+
+
 def _leadership_pay(conn, name, rate, ym=None):
     """Rahbarlik puli: rahbar MAS'UL (responsible) bo'lgan har loyiha uchun.
     Har loyihaning o'z stavkasi (lead_usd: 30$ yoki 50$) × reja bajarilishi foizi (cap 100%).
     Reja kiritilmagan bo'lsa — bosqichlar bajarilish ulushiga proportsional,
     FAQAT o'sha bosqich shu OYDA tayyor bo'lgan bo'lsa (activity jurnali orqali)."""
     ym = ym or uz_now().strftime("%Y-%m")
+    past = _is_past_month(ym)
     projects = [dict(r) for r in conn.execute(
         "SELECT * FROM projects WHERE responsible=?", (name,)).fetchall()]
     total, details = 0, []
     for p in projects:
-        if p.get("frozen"):
+        if past and (p.get("created_at") or "")[:7] > ym:
+            continue   # loyiha shu oyda hali yo'q edi
+        frozen_now = _frozen_in_month(p, ym) if past else p.get("frozen")
+        if frozen_now:
             # Muzlatilgan — hech qanday pul hisoblanmaydi, faqat ko'rinish uchun
             details.append({"project": p["name"], "matched": p["name"], "usd": 0,
                             "pct": 0, "byPlan": False, "full": False, "rate": p.get("lead_usd") or 0,
@@ -5986,12 +6057,19 @@ def _leadership_pay(conn, name, rate, ym=None):
         self_post = bool(p.get("self_post"))
         self_script = bool(p.get("self_script"))
         plan = p.get("plan") or 0
+        hist = None
+        if past:
+            hist = _project_state_for_month(conn, p, ym)
+            self_post, self_script, plan = hist["self_post"], hist["self_script"], hist["plan"]
         done_cols = [c for c in DONE_COLS if not (self_post and c == "done_joylash")
                      and not (self_script and c == "done_ssenariy")]
         if plan > 0 and done_cols:
             # JORIY davr uchun: umrbod jamlanuvchi son (done_X) minus oxirgi
             # muzlatish chegarasi (prev_done_X) — muzlatilgan qism qayta hisoblanmaydi.
-            done_total = sum(max((p.get(c) or 0) - (p.get("prev_" + c) or 0), 0) for c in done_cols)
+            if hist is not None:
+                done_total = sum(hist["done"][c] for c in done_cols)
+            else:
+                done_total = sum(max((p.get(c) or 0) - (p.get("prev_" + c) or 0), 0) for c in done_cols)
             denom = plan * len(done_cols)
             pct = min(done_total / denom, 1.0) if denom else 0.0
             by_plan = True
@@ -6005,8 +6083,8 @@ def _leadership_pay(conn, name, rate, ym=None):
                       and not (self_script and s == "ssenariy")]
             done_n = 0
             for st in stages:
-                if (p.get(st) or "") != "tayyor":
-                    continue
+                if not past and (p.get(st) or "") != "tayyor":
+                    continue   # (o'tgan oyda holat keyin 'kutilmoqda'ga qaytarilgan — faqat faollik jurnali)
                 row = conn.execute(
                     "SELECT 1 FROM activity WHERE project_id=? AND stage=? AND status='tayyor' "
                     "AND created_at LIKE ? LIMIT 1",
@@ -6149,6 +6227,36 @@ def _pace_days_elapsed_and_total(today):
     return elapsed, total
 
 
+def _projects_for_past_month(conn, live_projects, ym):
+    """api_projects() ro'yxatini o'tgan oy holatiga keltiradi (davrlar jurnalidan): reja, bajarilgan sonlar,
+    muzlatilganlik. Muddat (deadline) o'sha paytda tizim tomonidan oy oxiriga qo'yilgan edi — kechikkan emas."""
+    out = []
+    for p in live_projects:
+        if (p.get("created_at") or "")[:7] > ym:
+            continue
+        q = dict(p)
+        st = _project_state_for_month(conn, q, ym)
+        cols = [c for c in DONE_COLS if not (st["self_post"] and c == "done_joylash")
+                and not (st["self_script"] and c == "done_ssenariy")]
+        q["plan"] = st["plan"]
+        q["selfPost"], q["selfScript"] = st["self_post"], st["self_script"]
+        for c in DONE_COLS:
+            q["cur_" + c] = st["done"][c]
+        q["frozen"] = _frozen_in_month(q, ym)
+        q["overdue"] = False
+        # «Tayyor» loyiha (barcha bosqich shu oyda tayyor deb belgilangan) jarimaga tushmaydi — holat keyin
+        # yangi davrga o'tishda 'kutilmoqda'ga qaytgani uchun, faollik jurnalidan tekshiramiz.
+        stages = [x for x in PROJECT_STAGES if not (st["self_post"] and x == "joylash")
+                  and not (st["self_script"] and x == "ssenariy")]
+        ready = {r["stage"] for r in conn.execute(
+            "SELECT DISTINCT stage FROM activity WHERE project_id=? AND status='tayyor' AND created_at LIKE ?",
+            (q["id"], ym + "%")).fetchall()}
+        q["fullyDone"] = bool(stages and all(x in ready for x in stages)) or bool(
+            st["plan"] > 0 and cols and all(st["done"][c] >= st["plan"] for c in cols))
+        out.append(q)
+    return out
+
+
 def _lateness_penalty(conn, name, today):
     """Kechikish jarimasi (FAQAT shu oyga tegishli kunlar uchun, so'mda): rahbar
     kechikkan loyihalari (kuniga LATE_PROJECT_PER_DAY) + Said sifat nazorati
@@ -6161,6 +6269,8 @@ def _lateness_penalty(conn, name, today):
     Qaytaradi: (jarima>=0, {raw, cap, items})."""
     items, raw = [], 0
     all_projects = api_projects()
+    if _is_past_month(today.strftime("%Y-%m")):
+        all_projects = _projects_for_past_month(conn, all_projects, today.strftime("%Y-%m"))
     # 1) Kechikkan loyihalar — mas'ul rahbar (yagona umumiy deadline)
     for p in all_projects:
         if p.get("responsible") != name or p["fullyDone"] or p.get("frozen") or not p.get("overdue"):
