@@ -200,7 +200,8 @@ DEFAULT_PLAYBOOKS = {
 STUDIO_NO_INCOME_TYPES = ("kadr_media",)
 STUDIO_OPERATORS = ("Samandar", "Umid", "Shodiya")  # Shodiya ba'zida operatorlik qiladi (2026-10-03: saqlab qolindi)
 # Sotuv operatorlari — CRM (lid) bo'limiga kirish huquqi. Kelajakda ko'payadi.
-CRM_USERS = ("Gulro",)   # 2026-11-17: Nodira o'rniga Gulro
+CRM_USERS = ("Gulro", "Hakima")   # 2026-11-17: Nodira o'rniga Gulro; 2026-12-08: Hakima — faqat Kadr Akademiya lidlari (CRM_USERS[0] = standart sotuvchi)
+AKADEMIYA_LEAD_USER = "Hakima"   # Kadr Akademiya lidlari (sayt, bot, Meta forma) shu kishiga
 LEAD_STAGES = {
     "yangi":      "🆕 Yangi",
     "boglanildi": "📞 Bog'lanildi",
@@ -2166,6 +2167,7 @@ def public_user(u, conn=None):
     d["hasPassword"] = True
     d["budgetUser"] = _is_budget_user(d.get("name"), conn)
     d["isScenarist"] = d.get("name") in SCENARIST_PAY
+    d["crmUser"] = d.get("name") in CRM_USERS
     return d
 
 
@@ -4343,11 +4345,12 @@ def api_public_lead(b, ip):
 
 
 AKADEMIYA_PRICE = 5_000_000
+AKADEMIYA_TOPIC_ID = os.environ.get("AKADEMIYA_TOPIC_ID", "24567").strip()   # Telegram "LID AKADEMIYA" topigi
 
 
 def _public_lead_akademiya(name, phone, interest, utm):
     """Kadr Akademiya kurs saytidan lid (kind=akademiya). Madina keyin shu lidni raqami bo'yicha topadi."""
-    assigned_to = CRM_USERS[0] if CRM_USERS else "Dilshod Khamraev"
+    assigned_to = AKADEMIYA_LEAD_USER
     conn = get_db()
     now = now_local()
     sql = ("INSERT INTO leads (name, phone, source, stage, value_estimate, assigned_to, created_by, created_at, updated_at) "
@@ -4364,7 +4367,7 @@ def _public_lead_akademiya(name, phone, interest, utm):
     log_audit(conn, "Akademiya sayti", "kurs saytidan yangi lid", name)
     conn.commit()
     conn.close()
-    thread_id = int(CRM_TOPIC_ID) if CRM_TOPIC_ID.isdigit() else None
+    thread_id = int(AKADEMIYA_TOPIC_ID) if AKADEMIYA_TOPIC_ID.isdigit() else None
     esc_ = lambda x: html.escape(x or "—")
     send_telegram(
         f"🎓 <b>Kadr Akademiya — yangi lid</b>\n👤 {esc_(name)}\n📞 {esc_(phone)}\n"
@@ -4394,6 +4397,8 @@ def api_studio_lead(tok, b):
         ok = hmac.compare_digest(hashlib.sha256(t.encode()).hexdigest(), STUDIO_LEAD_TOKEN_SHA256)
     if not ok:
         return {"error": "token"}, 403
+    if str(b.get("kind") or "").strip().lower() == "akademiya":
+        return _meta_lead_akademiya(b)
     clip = lambda v, n=200: str(v or "").strip()[:n]
     name = clip(b.get("name") or b.get("full_name"), 80) or "Instagram lid"
     phone = clip(b.get("phone") or b.get("phone_number"), 30)
@@ -4438,6 +4443,54 @@ def api_studio_lead(tok, b):
         f"🎬 <b>Kadr Studio — yangi lid keldi!</b>\n👤 {esc_(name)}\n📞 {esc_(phone)}"
         f"{' ⚠️ <i>raqam to‘liq emas</i>' if bad_phone else ''}{lines}\n\n"
         f"@musfira_25 — lid keldi, tezroq qo'ng'iroq qiling 📲",
+        thread_id=thread,
+        buttons=[("📋 CRMda ochish", f"{DASHBOARD_PUBLIC_URL}/#crm-{lid}")], fallback=True)
+    return {"ok": True}
+
+
+def _meta_lead_akademiya(b):
+    """Kadr Akademiya — Meta lid-forma → Make.com (kind=akademiya, Studio tokeni bilan).
+    Hakimaga biriktiriladi, Telegram "LID AKADEMIYA" topigiga. Bir raqam 3 kunda 1 marta."""
+    clip = lambda v, n=200: str(v or "").strip()[:n]
+    name = clip(b.get("name") or b.get("full_name"), 80) or "Instagram lid"
+    phone = clip(b.get("phone") or b.get("phone_number"), 30)
+    digits = re.sub(r"\D", "", phone)
+    extras = [(clip(k, 60), clip(v)) for k, v in b.items()
+              if k not in _STUDIO_SKIP and k != "kind" and clip(v)][:12]
+    thread = int(AKADEMIYA_TOPIC_ID) if AKADEMIYA_TOPIC_ID.isdigit() else None
+    if "dummy data" in (name + phone).lower() or "test lead" in (name + phone).lower():
+        send_telegram("🧪 <b>Kadr Akademiya — Meta test lidi keldi</b>\nZanjir ishlayapti: Instagram forma → Make → Dashboard. "
+                      "CRM'ga yozilmadi (test).", thread_id=thread)
+        return {"ok": True, "test": True}
+    bad_phone = len(digits) < 9
+    conn = get_db()
+    now = now_local()
+    since = (uz_now() - datetime.timedelta(days=3)).strftime("%Y-%m-%d %H:%M:%S")
+    dup = conn.execute("SELECT id, phone FROM leads WHERE source='akademiya' AND created_at >= ?",
+                       (since,)).fetchall()
+    if not bad_phone and any(re.sub(r"\D", "", r["phone"] or "")[-9:] == digits[-9:] for r in dup):
+        conn.close()
+        return {"ok": True, "duplicate": True}
+    assigned_to = AKADEMIYA_LEAD_USER
+    sql = ("INSERT INTO leads (name, phone, source, stage, value_estimate, assigned_to, created_by, created_at, updated_at) "
+           "VALUES (?,?,?,?,?,?,?,?,?)")
+    params = (name, phone, "akademiya", "yangi", AKADEMIYA_PRICE, assigned_to, "Instagram forma", now, now)
+    if IS_PG:
+        lid = conn.execute(sql + " RETURNING id", params).fetchone()["id"]
+    else:
+        lid = conn.execute(sql, params).lastrowid
+    note = "🎓 Kadr Akademiya — AI kursi (Meta reklama formasi)" + "".join(f"\n{k}: {v}" for k, v in extras)
+    conn.execute("INSERT INTO lead_notes (lead_id, kind, text, created_by, created_at) VALUES (?,?,?,?,?)",
+                 (lid, "note", note, "Instagram forma", now))
+    log_audit(conn, "Instagram forma", "Kadr Akademiya yangi lid", name)
+    conn.commit()
+    conn.close()
+    esc_ = lambda x: html.escape(x or "—")
+    lines = "".join(f"\n▫️ {esc_(k)}: <b>{esc_(v)}</b>" for k, v in extras)
+    send_telegram(
+        f"🎓 <b>Kadr Akademiya — yangi lid keldi!</b>\n👤 {esc_(name)}\n📞 {esc_(phone)}"
+        f"{' ⚠️ <i>raqam to‘liq emas</i>' if bad_phone else ''}{lines}\n\n"
+        f"@Hakima_Anvarovna — lid keldi, tezroq qo'ng'iroq qiling 📲",
         thread_id=thread,
         buttons=[("📋 CRMda ochish", f"{DASHBOARD_PUBLIC_URL}/#crm-{lid}")], fallback=True)
     return {"ok": True}

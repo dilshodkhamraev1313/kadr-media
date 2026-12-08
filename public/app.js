@@ -306,7 +306,7 @@ const NAV_ITEMS = [
   { view: 'editors',   icon: '◍', label: 'Montajchilar',  roles: ['ceo'] },
   { view: 'finance',   icon: '₿', label: 'Moliya',        roles: ['ceo'] },
   { view: 'cashflow',  icon: '💵', label: 'Pul oqimi',     roles: ['ceo'] },
-  { view: 'crm', icon: '📋', label: 'CRM (Lidlar)', roles: ['ceo', 'sales'] },
+  { view: 'crm', icon: '📋', label: 'CRM (Lidlar)', roles: ['ceo', 'sales'], orFlag: 'crmUser' },
   { view: 'kassa',     icon: '💰', label: 'Kassa',         roles: ['ceo', 'lead'], names: ['Dilshod Khamraev', 'Gulmira'] },
   { view: 'late',      icon: '⏰', label: 'Kechikkanlar',   roles: ['ceo'] },
   { view: 'penalties', icon: '⚖️', label: 'Jarima',         roles: ['ceo'] },
@@ -325,7 +325,7 @@ const NAV_ITEMS = [
 ];
 const UZ_MONTH_FULL = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
 const NAV_FOR = (role) => NAV_ITEMS.filter((n) =>
-  n.roles.includes(role)
+  (n.roles.includes(role) || (n.orFlag && ME && ME[n.orFlag]))
   && !(n.notNames && ME && n.notNames.includes(ME.name))
   && (!n.names || (ME && n.names.includes(ME.name)))
   && (!n.flag || role === 'ceo' || (ME && ME[n.flag])));
