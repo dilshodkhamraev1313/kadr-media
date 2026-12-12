@@ -6047,6 +6047,22 @@ def _txt(v):
     return "" if v is None else str(v)
 
 
+# O'tgan oy hisobini tiklashdagi bilinadigan tuzatishlar (CEO bilan tasdiqlangan; joriy ma'lumot o'sha oydan keyin
+# o'zgargan holatlar uchun): har oy bo'yicha — loyiha o'sha oyda kimga tegishli edi va qaysi loyiha rahbarlik pulidan
+# chiqariladi. Noyabr 2026: Estelife 5-dekabrda Umidga o'tkazilgan (noyabrda Samandarniki edi); KADR AKADEMIYA
+# rejasi 1-dekabrdan boshlangan (noyabrda hisoblanmagan — Shodiyaning to'langan 3 151 534 so'mi bilan tasdiqlangan).
+PAST_MONTH_FIXES = {
+    "2026-11": {
+        "responsible": {"Estelife klinika": "Samandar"},
+        "exclude_projects": ("KADR AKADEMIYA",),
+    },
+}
+
+
+def _past_fix(ym):
+    return PAST_MONTH_FIXES.get(ym) or {}
+
+
 def _is_past_month(ym):
     return ym < uz_today().strftime("%Y-%m")
 
@@ -6116,8 +6132,15 @@ def _leadership_pay(conn, name, rate, ym=None):
     FAQAT o'sha bosqich shu OYDA tayyor bo'lgan bo'lsa (activity jurnali orqali)."""
     ym = ym or uz_now().strftime("%Y-%m")
     past = _is_past_month(ym)
-    projects = [dict(r) for r in conn.execute(
-        "SELECT * FROM projects WHERE responsible=?", (name,)).fetchall()]
+    if past:
+        fx = _past_fix(ym)
+        resp_fix = fx.get("responsible") or {}
+        projects = [dict(r) for r in conn.execute("SELECT * FROM projects").fetchall()]
+        projects = [p for p in projects if resp_fix.get(p["name"], p.get("responsible")) == name
+                    and p["name"] not in (fx.get("exclude_projects") or ())]
+    else:
+        projects = [dict(r) for r in conn.execute(
+            "SELECT * FROM projects WHERE responsible=?", (name,)).fetchall()]
     total, details = 0, []
     for p in projects:
         if past and _txt(p.get("created_at"))[:7] > ym:
@@ -6310,6 +6333,11 @@ def _projects_for_past_month(conn, live_projects, ym):
         if _txt(p.get("created_at"))[:7] > ym:
             continue
         q = dict(p)
+        fx = _past_fix(ym)
+        if q.get("name") in (fx.get("exclude_projects") or ()):
+            continue
+        if q.get("name") in (fx.get("responsible") or {}):
+            q["responsible"] = fx["responsible"][q["name"]]
         st = _project_state_for_month(conn, q, ym)
         cols = [c for c in DONE_COLS if not (st["self_post"] and c == "done_joylash")
                 and not (st["self_script"] and c == "done_ssenariy")]
