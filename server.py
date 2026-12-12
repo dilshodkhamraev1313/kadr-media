@@ -250,7 +250,7 @@ DAILY_CLOSE_USERS = ("Gulmira", "Xonzoda", "Shodiya", "Samandar", "Abdulloh", "H
 # Kun yopilmagan ish kuni Fiksaga KIRMAYDI (ertangi reja/brif talabiga qo'shimcha). 2026-11-18: Abdulloh.
 CLOSE_GATES_FIKSA = ("Abdulloh",)
 WORKDAYS_PER_MONTH = 25  # intizom bo'linadigan ish kunlari (yakshanba dam)
-STORIES_PROJECT_USD = 100  # har biriktirilgan "Stories" loyihasi uchun OYLIK maksimal ($/25 kun = kunlik ulush)
+STORIES_PROJECT_SOM = 1000000  # har biriktirilgan "Stories" loyihasi uchun OYLIK maksimal (so'm; /25 kun = kunlik ulush). 2026-12-12: $100 → 1 000 000 so'm
 
 # Video arxiv mas'uli — syomka fayllarini hard/noutbukka joylab, yo'qotmasdan
 # montajchilarga tarqatish. Kuniga belgilagan kun uchun FILE_ARCHIVE_DAILY_RATE
@@ -557,9 +557,9 @@ SALARY = {
     # Dona-hisobda: obloshka 5k (belgilangan), AI video va oddiy (CapCut) montaj — reels turi, 25k dan (lavozim bo'yicha, Sardor/Fazliddin kabi).
     # Intizom yo'q — abetdan keyin keladi (kech qolish jarimasi yo'q, Xonzoda/Shodiya kabi).
     # Ssenarist (2026-11-18): faqat ssenariy yozadi — donasiga 100 000 (SCENARIST_PAY) + Fiksa + Intizom (+ mukammal davomat 500k).
-    # 2026-12-12: Stories-maker ham — CEO biriktirgan har «Stories: loyiha» uchun oyiga $100 (kunlik ulush bilan, kun yopishdagi belgiga qarab).
+    # 2026-12-12: Stories-maker ham — CEO biriktirgan har «Stories: loyiha» uchun oyiga 1 000 000 so'm (kunlik ulush bilan, kun yopishdagi belgiga qarab).
     "Hakima": {"title": "Ssenarist + Stories", "som": {"Fiksa": 1000000, "Intizom": 500000}, "scenarist": True,
-               "stories_projects_usd": STORIES_PROJECT_USD},
+               "stories_projects_usd": True},
     "Abdulloh": {"title": "SMM mutaxassis + montajchi", "som": {"Fiksa": 1000000}, "montaj": True},
     "Muhammadyusuf": {"title": "AI kreator + Claude montajchi", "som": {"Fiksa": 500000, "Intizom": 500000},
                       "montaj": True},
@@ -6846,7 +6846,7 @@ def _stories_assigned_projects(conn, name):
 
 def _stories_project_earn(conn, name, ym, rate):
     """Har biriktirilgan 'Stories' loyihasi uchun kunlik hisoblangan pul: oyiga
-    STORIES_PROJECT_USD dollar, WORKDAYS_PER_MONTH kunga bo'lingan holda, faqat
+    STORIES_PROJECT_SOM so'm, WORKDAYS_PER_MONTH kunga bo'lingan holda, faqat
     haqiqatan 'story qo'yildi' deb belgilangan kunlar uchun (0dan boshlab,
     loyiha oyiga hech qachon to'liq summadan oshmaydi)."""
     items = []
@@ -6856,8 +6856,8 @@ def _stories_project_earn(conn, name, ym, rate):
             "WHERE cd.item_id=? AND cd.done=1 AND CAST(cd.cdate AS TEXT) LIKE ?",
             (a["item_id"], ym + "%")).fetchone()["n"] or 0
         days = min(days, WORKDAYS_PER_MONTH)
-        usd_amt = STORIES_PROJECT_USD * days / WORKDAYS_PER_MONTH
-        items.append({"project": a["project"], "days": days, "amount": int(round(usd_amt * rate))})
+        items.append({"project": a["project"], "days": days,
+                      "amount": int(round(STORIES_PROJECT_SOM * days / WORKDAYS_PER_MONTH))})
     return items
 
 
@@ -7016,7 +7016,7 @@ def compute_salary(conn, name, rate, ym=None):
         if items:
             for it in items:
                 comps.append({
-                    "label": f"Stories: {it['project']} (${STORIES_PROJECT_USD}/oy) · {it['days']}/{WORKDAYS_PER_MONTH} kun qo'yilgan",
+                    "label": f"Stories: {it['project']} ({STORIES_PROJECT_SOM:,} so'm/oy) · {it['days']}/{WORKDAYS_PER_MONTH} kun qo'yilgan".replace(",", " "),
                     "amount": it["amount"], "kind": "auto"})
         else:
             comps.append({"label": "Stories — hali loyiha biriktirilmagan", "amount": 0, "kind": "auto"})

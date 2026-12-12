@@ -2617,7 +2617,7 @@ async function openChecklistModal(person) {
     const availableProjects = allProjects.filter((p) => !assignedProjects.includes(p));
     const storiesSection = isStoriesPerson ? `
       <div class="divider"></div>
-      <div class="sec-label">🎬 Stories loyihalari (har biri $${100}/oy, kuniga to'g'ri kelgan ulush)</div>
+      <div class="sec-label">🎬 Stories loyihalari (har biri 1 000 000 so'm/oy, kuniga to'g'ri kelgan ulush)</div>
       <div class="cl-add" style="margin-top:8px">
         <select id="clm_story_project">${availableProjects.length ? availableProjects.map((p) => `<option>${esc(p)}</option>`).join('') : '<option disabled>Barcha loyihalar allaqachon biriktirilgan</option>'}</select>
         <button class="btn-save" id="clm_story_add" style="max-width:150px" ${availableProjects.length ? '' : 'disabled'}>🎬 Biriktirish</button>
