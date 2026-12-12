@@ -6030,6 +6030,11 @@ def _find_project(projects, cfg_name):
 # uchun o'tgan oyning Rahbarlik puli va Kechikish jarimasini JONLI holatdan hisoblasak noto'g'ri chiqadi
 # (Rahbarlik nolga tushadi, jarima esa bekorga paydo bo'ladi). O'tgan oy uchun yopilgan davrlar jurnalidan
 # (project_period_log) foydalanamiz: unda har davr natijasi yozib qo'yilgan.
+def _txt(v):
+    """Postgres sana ustunlarini (datetime) ham, SQLite matnini ham bir xil matn ko'rinishiga keltiradi."""
+    return "" if v is None else str(v)
+
+
 def _is_past_month(ym):
     return ym < uz_today().strftime("%Y-%m")
 
@@ -6042,8 +6047,8 @@ def _mid_month(d_from, d_to):
 
 
 def _log_period_month(l):
-    pto = (l["period_to"] or "")[:10]
-    pfrom = (l["period_from"] or "")[:10]
+    pto = _txt(l["period_to"])[:10]
+    pfrom = _txt(l["period_from"])[:10]
     if not pto:
         return None
     try:
@@ -6073,7 +6078,7 @@ def _project_state_for_month(conn, p, ym):
             st["done"][c] += l[c] or 0
     if st["known"]:
         return st
-    start = (p.get("prev_period") or "")[:10]
+    start = _txt(p.get("prev_period"))[:10]
     today = uz_today()
     try:
         open_month = _mid_month(start, today.isoformat()) if start else today.strftime("%Y-%m")
@@ -6089,7 +6094,7 @@ def _project_state_for_month(conn, p, ym):
 
 def _frozen_in_month(p, ym):
     """Muzlatilgan va muzlatilgan sana shu oydan keyin emas (keyingi oyda muzlatilgan bo'lsa, shu oyda faol edi)."""
-    return bool(p.get("frozen")) and ((p.get("frozen_at") or "")[:7] or "0000-00") <= ym
+    return bool(p.get("frozen")) and (_txt(p.get("frozen_at"))[:7] or "0000-00") <= ym
 
 
 def _leadership_pay(conn, name, rate, ym=None):
@@ -6103,7 +6108,7 @@ def _leadership_pay(conn, name, rate, ym=None):
         "SELECT * FROM projects WHERE responsible=?", (name,)).fetchall()]
     total, details = 0, []
     for p in projects:
-        if past and (p.get("created_at") or "")[:7] > ym:
+        if past and _txt(p.get("created_at"))[:7] > ym:
             continue   # loyiha shu oyda hali yo'q edi
         frozen_now = _frozen_in_month(p, ym) if past else p.get("frozen")
         if frozen_now:
@@ -6290,7 +6295,7 @@ def _projects_for_past_month(conn, live_projects, ym):
     muzlatilganlik. Muddat (deadline) o'sha paytda tizim tomonidan oy oxiriga qo'yilgan edi — kechikkan emas."""
     out = []
     for p in live_projects:
-        if (p.get("created_at") or "")[:7] > ym:
+        if _txt(p.get("created_at"))[:7] > ym:
             continue
         q = dict(p)
         st = _project_state_for_month(conn, q, ym)
