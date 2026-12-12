@@ -246,7 +246,7 @@ LEADERSHIP_USD_HALF = 25  # deadline o'tib ketgan bo'lsa
 STUDIO_CLIENT_BONUS = 50000  # Gulmiraga studio mijozidan syomkaga kelgani uchun (har bron)
 
 # Kunlik sarhisob yopish majburiyati shu 4 kishida.
-DAILY_CLOSE_USERS = ("Gulmira", "Xonzoda", "Shodiya", "Samandar", "Abdulloh")
+DAILY_CLOSE_USERS = ("Gulmira", "Xonzoda", "Shodiya", "Samandar", "Abdulloh", "Hakima")
 # Kun yopilmagan ish kuni Fiksaga KIRMAYDI (ertangi reja/brif talabiga qo'shimcha). 2026-11-18: Abdulloh.
 CLOSE_GATES_FIKSA = ("Abdulloh",)
 WORKDAYS_PER_MONTH = 25  # intizom bo'linadigan ish kunlari (yakshanba dam)
@@ -287,6 +287,9 @@ DEFAULT_CHECKLIST = {
         "Captions (subtitr) qo'yildi",
         "Persona retushi qilindi",
         "Montaj (CapCut/AI video) — agar bugun qilgan bo'lsa",
+    ],
+    "Hakima": [
+        "Bugungi ssenariylar yozildi (nechta, qaysi loyiha)",
     ],
     "Umida": [
         "Stories joylandi",
@@ -554,7 +557,9 @@ SALARY = {
     # Dona-hisobda: obloshka 5k (belgilangan), AI video va oddiy (CapCut) montaj — reels turi, 25k dan (lavozim bo'yicha, Sardor/Fazliddin kabi).
     # Intizom yo'q — abetdan keyin keladi (kech qolish jarimasi yo'q, Xonzoda/Shodiya kabi).
     # Ssenarist (2026-11-18): faqat ssenariy yozadi — donasiga 100 000 (SCENARIST_PAY) + Fiksa + Intizom (+ mukammal davomat 500k).
-    "Hakima": {"title": "Ssenarist", "som": {"Fiksa": 1000000, "Intizom": 500000}, "scenarist": True},
+    # 2026-12-12: Stories-maker ham — CEO biriktirgan har «Stories: loyiha» uchun oyiga $100 (kunlik ulush bilan, kun yopishdagi belgiga qarab).
+    "Hakima": {"title": "Ssenarist + Stories", "som": {"Fiksa": 1000000, "Intizom": 500000}, "scenarist": True,
+               "stories_projects_usd": STORIES_PROJECT_USD},
     "Abdulloh": {"title": "SMM mutaxassis + montajchi", "som": {"Fiksa": 1000000}, "montaj": True},
     "Muhammadyusuf": {"title": "AI kreator + Claude montajchi", "som": {"Fiksa": 500000, "Intizom": 500000},
                       "montaj": True},
@@ -9579,6 +9584,7 @@ EVIDENCE_FIELDS = {
     "Said": ["shoots", "qc", "accepted"],
     "Gulmira": ["studio_created"],
     "Xonzoda": ["scripts"],
+    "Hakima": ["scripts"],
     "Umida": ["posted", "scripts"],
     "Abdulloh": ["posted"],
     "Shodiya": ["ideas_sent", "ideas_accepted", "shoots"],
@@ -9739,7 +9745,7 @@ def api_close_day(user, b=None):
             conn.close()
             return {"error": f"Belgilangan har vazifaga izoh yozing (nima qildingiz). Masalan: «{first}»"}, 400
         # 4) Ertangi kun ish rejasi (brif) yozilmagan bo'lsa — kun yopilmaydi
-        if user["name"] in ATTENDANCE_USERS and today >= BRIEF_START_DATE:
+        if user["name"] in ATTENDANCE_USERS and user["name"] not in BRIEF_EXEMPT and today >= BRIEF_START_DATE:
             tomorrow = (uz_today() + datetime.timedelta(days=1)).isoformat()
             brief = conn.execute("SELECT id FROM daily_briefs WHERE person=? AND for_date=?",
                                  (user["name"], tomorrow)).fetchone()

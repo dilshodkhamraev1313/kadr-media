@@ -317,7 +317,7 @@ const NAV_ITEMS = [
   { view: 'team',      icon: '◐', label: 'Jamoa',         roles: ['ceo'] },
   { view: 'audit',     icon: '≡', label: 'Audit',         roles: ['ceo'] },
   { view: 'salary',    icon: '💵', label: 'Maosh',         roles: ['ceo', 'coordinator', 'lead', 'editor', 'sales'], names: ['Dilshod Khamraev', 'Gulmira', 'Samandar', 'Xonzoda', 'Sardor', 'Umid', 'Shodiya', 'Xayrulloh', 'Fazliddin', 'Muhammadyusuf', 'Gulro', 'Abdulloh', 'Hakima'] },
-  { view: 'daily',     icon: '🌙', label: 'Kun yopish',    roles: ['ceo', 'coordinator', 'lead', 'editor', 'sales'], names: ['Dilshod Khamraev', 'Samandar', 'Gulmira', 'Xonzoda', 'Shodiya', 'Umid', 'Nodira', 'Gulro', 'Abdulloh'] },
+  { view: 'daily',     icon: '🌙', label: 'Kun yopish',    roles: ['ceo', 'coordinator', 'lead', 'editor', 'sales'], names: ['Dilshod Khamraev', 'Samandar', 'Gulmira', 'Xonzoda', 'Shodiya', 'Umid', 'Nodira', 'Gulro', 'Abdulloh', 'Hakima'] },
   { view: 'stats',     icon: '📈', label: 'Oylik statistika', roles: ['ceo', 'coordinator', 'lead'] },
   { view: 'reyting',   icon: '🏆', label: 'Reyting',        roles: ['ceo', 'coordinator', 'lead'] },
   { view: 'shootstat', icon: '⏱', label: 'Syomka soatlari', roles: ['ceo', 'coordinator', 'lead'] },
@@ -2596,7 +2596,7 @@ function openOffsiteReviewModal() {
 
 // Kun yopish cheklistini tahrirlash (o'zi yoki CEO boshqalarникini)
 const STORIES_PREFIX = 'Stories: ';
-const STORIES_PERSONS = ['Shodiya'];
+const STORIES_PERSONS = ['Shodiya', 'Hakima'];
 async function openChecklistModal(person) {
   const data = await api('/api/checklist?person=' + encodeURIComponent(person));
   if (data.error) { toast(data.error); return; }
