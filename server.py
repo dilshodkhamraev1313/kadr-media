@@ -9477,6 +9477,13 @@ def _onboarding_pending(conn, user):
     return done, total
 
 
+# CEO biriktirgan Stories loyihalari (bir martalik boshlang'ich): {xodim: (loyiha nomlari)}.
+# Faqat tizimda hech qachon bo'lmagan punkt qo'shiladi — CEO o'chirib tashlagan punkt qayta tiklanmaydi.
+STORIES_SEED = {
+    "Hakima": ("Arab tili o’qtuvchi", "Negina Zufarova"),   # 2026-12-12
+}
+
+
 def _seed_checklist(conn):
     """Har kishiga tayyor cheklist (faqat o'sha kishida hech narsa bo'lmasa)."""
     for person, items in DEFAULT_CHECKLIST.items():
@@ -9485,6 +9492,12 @@ def _seed_checklist(conn):
             for i, text in enumerate(items):
                 conn.execute("INSERT INTO checklist_items (person, text, sort, active) VALUES (?,?,?,1)",
                              (person, text, i))
+    for person, projects in STORIES_SEED.items():
+        for i, proj in enumerate(projects):
+            text = STORIES_PREFIX + proj
+            if not conn.execute("SELECT 1 FROM checklist_items WHERE person=? AND text=?", (person, text)).fetchone():
+                conn.execute("INSERT INTO checklist_items (person, text, sort, active) VALUES (?,?,?,1)",
+                             (person, text, 100 + i))
 
 
 def _checklist_for(conn, person, cdate=None):
