@@ -1442,7 +1442,7 @@ def init_db():
     # deadline hisoblanmaydi, tiklanganda toza holatdan davom etadi.
     add_column_if_missing(conn, "projects", "frozen", "INTEGER DEFAULT 0")
     add_column_if_missing(conn, "projects", "frozen_at", "TEXT DEFAULT ''")
-    add_column_if_missing(conn, "projects", "lead_usd", "INTEGER DEFAULT 50")  # rahbarlik puli: 30$ yoki 50$
+    add_column_if_missing(conn, "projects", "lead_usd", "INTEGER DEFAULT 50")  # rahbarlik puli: 30$, 50$ yoki 70$
     # Har loyiha o'z sanasida alohida "yangilanadi" (10/20-sana mijozlar uchun).
     # Yangilashdan OLDINGI holat shu ustunlarga muzlatiladi (tarixiy, kulrang ko'rinish,
     # qayta hisoblanmaydi) — chunki u davr uchun daromad allaqachon hisoblangan/to'langan.
@@ -1872,6 +1872,18 @@ def api_toggle_freeze(user, pid):
     return decorate(dict(row2))
 
 
+LEAD_USD_OPTIONS = (30, 50, 70)   # loyiha rahbarligi uchun oylik stavka ($)
+
+
+def _lead_usd_value(v, default=50):
+    """Ruxsat etilgan stavkalardan biri; noto'g'ri qiymat bo'lsa — joriy/standart qiymat."""
+    try:
+        n = int(v)
+    except (ValueError, TypeError):
+        return default if default in LEAD_USD_OPTIONS else 50
+    return n if n in LEAD_USD_OPTIONS else (default if default in LEAD_USD_OPTIONS else 50)
+
+
 def api_create_project(b):
     def st(v):
         return v if v in STATUSES else "kutilmoqda"
@@ -1881,7 +1893,7 @@ def api_create_project(b):
             return int(b.get(k) or 0)
         except (ValueError, TypeError):
             return 0
-    lead_usd = 30 if int(b.get("lead_usd") or 50) == 30 else 50  # rahbarlik: 30$ yoki 50$
+    lead_usd = _lead_usd_value(b.get("lead_usd"), 50)  # rahbarlik: 30$, 50$ yoki 70$
     conn = get_db()
     sql = """INSERT INTO projects
            (name,client,responsible,ssenariy,syomka,montaj,tasdiq,joylash,deadline,muammo,izoh,
@@ -1958,7 +1970,7 @@ def api_update_project(pid, b, user=None):
         "self_post": (1 if b.get("self_post") else 0) if "self_post" in b else (existing.get("self_post") or 0),
         "self_script": (1 if b.get("self_script") else 0) if "self_script" in b else (existing.get("self_script") or 0),
         "ssenarist": b.get("ssenarist", existing.get("ssenarist") or ""),
-        "lead_usd": ((30 if int(b.get("lead_usd") or 50) == 30 else 50) if "lead_usd" in b else (existing.get("lead_usd") or 50)) if is_ceo else (existing.get("lead_usd") or 50),
+        "lead_usd": (_lead_usd_value(b.get("lead_usd"), existing.get("lead_usd") or 50) if "lead_usd" in b else (existing.get("lead_usd") or 50)) if is_ceo else (existing.get("lead_usd") or 50),
     }
 
     # Faollik jurnali — qaysi bosqich "tayyor" bo'ldi
@@ -6099,7 +6111,7 @@ def _frozen_in_month(p, ym):
 
 def _leadership_pay(conn, name, rate, ym=None):
     """Rahbarlik puli: rahbar MAS'UL (responsible) bo'lgan har loyiha uchun.
-    Har loyihaning o'z stavkasi (lead_usd: 30$ yoki 50$) × reja bajarilishi foizi (cap 100%).
+    Har loyihaning o'z stavkasi (lead_usd: 30$, 50$ yoki 70$) × reja bajarilishi foizi (cap 100%).
     Reja kiritilmagan bo'lsa — bosqichlar bajarilish ulushiga proportsional,
     FAQAT o'sha bosqich shu OYDA tayyor bo'lgan bo'lsa (activity jurnali orqali)."""
     ym = ym or uz_now().strftime("%Y-%m")

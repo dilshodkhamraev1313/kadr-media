@@ -4550,7 +4550,8 @@ async function openProjectModal(project) {
       <div class="field"><label>💵 Oylik to'lov (so'm) — Media daromadi</label><input id="pf_fee" type="number" min="0" value="${PDRAFT.monthly_fee || 0}" placeholder="masalan: 10800000 (barter bo'lsa 0)" /></div>
       <div class="field"><label>▦ Loyiha rahbari to'lovi (oyiga)</label><select id="pf_leadusd">
         <option value="50" ${(+PDRAFT.lead_usd || 50) === 50 ? 'selected' : ''}>$50</option>
-        <option value="30" ${(+PDRAFT.lead_usd || 50) === 30 ? 'selected' : ''}>$30</option></select></div>
+        <option value="30" ${(+PDRAFT.lead_usd || 50) === 30 ? 'selected' : ''}>$30</option>
+        <option value="70" ${(+PDRAFT.lead_usd || 50) === 70 ? 'selected' : ''}>$70</option></select></div>
     </div>` : ''}
     <div class="divider"></div><div class="sec-label">📅 Oylik reja (mijoz bilan kelishilgan)</div>
     ${ME.role === 'ceo' ? `
