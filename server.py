@@ -11201,8 +11201,23 @@ class Handler(BaseHTTPRequestHandler):
     def _forbid(self):
         return self._json({"error": "Ruxsat yo'q"}, 403)
 
+    def _cron_guard(self, path):
+        """Cron/telegram GET'larini himoya qiladi. CRON_SECRET env o'rnatilmagan bo'lsa
+        eski xatti-harakat saqlanadi (cron-job.org uzilmaydi). O'rnatilgach token
+        (?token= yoki X-Cron-Token) majburiy."""
+        secret = os.environ.get("CRON_SECRET", "").strip()
+        if not secret:
+            return True
+        if not (path.startswith("/api/cron/") or path in ("/api/telegram/test", "/api/telegram/digest")):
+            return True
+        qs = parse_qs(urlparse(self.path).query or "")
+        given = (qs.get("token") or [""])[0] or (self.headers.get("X-Cron-Token") or "")
+        return hmac.compare_digest(given.encode(), secret.encode())
+
     def _do_GET(self):
         path = urlparse(self.path).path
+        if not self._cron_guard(path):
+            return self._forbid()
         # --- Ochiq (auth shart emas) ---
         if path == "/api/ping":
             # Serverni uxlatmaslik uchun yengil ping (bazaga tegmaydi)
