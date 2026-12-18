@@ -8648,6 +8648,28 @@ def api_waive_penalty(user, b):
     return {"ok": True, "person": person, "waived": waived}
 
 
+def api_clear_post_queue(user, b):
+    """CEO — "Joylash kutmoqda" navbatidagi eski videolarni ommaviy yopadi:
+    holati 'qabul_qilindi' (mijoz o'zi joylamaydigan) → 'joylandi'.
+    Pul hisobiga ta'sir qilmaydi (ikkala holat ham DONE), posted_at/posted_by
+    bo'sh qoladi (SMM joylash statistikasi buzilmasin), Telegram'ga xabar yo'q."""
+    if user["role"] != "ceo":
+        return {"error": "Ruxsat yo'q"}, 403
+    conn = get_db()
+    sp = _self_post_names(conn)
+    rows = conn.execute("SELECT id, project FROM videos WHERE status='qabul_qilindi'").fetchall()
+    ids = [r["id"] for r in rows if r["project"] not in sp]
+    if b.get("dry"):
+        conn.close()
+        return {"ok": True, "dry": True, "count": len(ids)}
+    for vid in ids:
+        conn.execute("UPDATE videos SET status='joylandi' WHERE id=? AND status='qabul_qilindi'", (vid,))
+    log_audit(conn, user["name"], "Joylash navbatini ommaviy yopdi", f"{len(ids)} ta video 'joylandi' qilindi")
+    conn.commit()
+    conn.close()
+    return {"ok": True, "count": len(ids)}
+
+
 def api_admin_unpenalize_backstage(user, date_str):
     """CEO — shu sanadagi backstage jarimalarini (Gulmiraning -50 000/syomka
     + shu syomkalar operatorining hisoblanmagan puli) bekor qiladi: shoots va
@@ -11593,6 +11615,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(api_request_offsite(user, b))
         if path == "/api/offsite/decide":
             return self._json(api_offsite_decide(user, b))
+        if path == "/api/videos/clear-post-queue":
+            return self._json(api_clear_post_queue(user, b))
         if path == "/api/attendance/forgive":
             return self._json(api_forgive_attendance(user, b))
         if path == "/api/attendance/unforgive":
