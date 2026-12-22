@@ -561,7 +561,7 @@ SALARY = {
     # Intizom yo'q — abetdan keyin keladi (kech qolish jarimasi yo'q, Xonzoda/Shodiya kabi).
     # Ssenarist (2026-11-18): faqat ssenariy yozadi — donasiga 100 000 (SCENARIST_PAY) + Fiksa + Intizom (+ mukammal davomat 500k).
     # 2026-12-12: Stories-maker ham — CEO biriktirgan har «Stories: loyiha» uchun oyiga 1 000 000 so'm (kunlik ulush bilan, kun yopishdagi belgiga qarab).
-    "Hakima": {"title": "Ssenarist + Stories", "som": {"Fiksa": 1000000, "Intizom": 500000}, "scenarist": True,
+    "Hakima": {"title": "Ssenarist", "som": {"Fiksa": 1000000, "Intizom": 500000}, "scenarist": True,
                "stories_projects_usd": True},
     "Abdulloh": {"title": "SMM mutaxassis + montajchi", "som": {"Fiksa": 1000000}, "montaj": True},
     "Muhammadyusuf": {"title": "AI kreator + Claude montajchi", "som": {"Fiksa": 500000, "Intizom": 500000},
@@ -7065,8 +7065,6 @@ def compute_salary(conn, name, rate, ym=None):
                 comps.append({
                     "label": f"Stories: {it['project']} ({STORIES_PROJECT_SOM:,} so'm/oy) · {it['days']}/{WORKDAYS_PER_MONTH} kun qo'yilgan".replace(",", " "),
                     "amount": it["amount"], "kind": "auto"})
-        else:
-            comps.append({"label": "Stories — hali loyiha biriktirilmagan", "amount": 0, "kind": "auto"})
     if cfg.get("file_archive_daily"):
         # Video arxiv mas'uliyati — faqat haqiqatan "fayllar joylandi" deb
         # belgilangan kunlarga bog'liq (0 dan boshlab, real ishga qarab).
@@ -9563,11 +9561,6 @@ def _onboarding_pending(conn, user):
     return done, total
 
 
-# CEO biriktirgan Stories loyihalari (bir martalik boshlang'ich): {xodim: (loyiha nomlari)}.
-# Faqat tizimda hech qachon bo'lmagan punkt qo'shiladi — CEO o'chirib tashlagan punkt qayta tiklanmaydi.
-STORIES_SEED = {
-    "Hakima": ("Arab tili o’qtuvchi", "Negina Zufarova"),   # 2026-12-12
-}
 # Stories loyihasini bir xodimdan boshqasiga o'tkazish: (loyiha, kimdan, kimga).
 # Bir marta bajariladi — qabul qiluvchida shu punkt paydo bo'lgach qayta tegilmaydi.
 STORIES_TRANSFERS = (
@@ -9583,17 +9576,18 @@ def _seed_checklist(conn):
             for i, text in enumerate(items):
                 conn.execute("INSERT INTO checklist_items (person, text, sort, active) VALUES (?,?,?,1)",
                              (person, text, i))
-    for person, projects in STORIES_SEED.items():
-        for i, proj in enumerate(projects):
-            text = STORIES_PREFIX + proj
-            if not conn.execute("SELECT 1 FROM checklist_items WHERE person=? AND text=?", (person, text)).fetchone():
-                conn.execute("INSERT INTO checklist_items (person, text, sort, active) VALUES (?,?,?,1)",
-                             (person, text, 100 + i))
     for proj, src, dst in STORIES_TRANSFERS:
         text = STORIES_PREFIX + proj
         if not conn.execute("SELECT 1 FROM checklist_items WHERE person=? AND text=?", (dst, text)).fetchone():
             conn.execute("UPDATE checklist_items SET active=0 WHERE person=? AND text=?", (src, text))
             conn.execute("INSERT INTO checklist_items (person, text, sort, active) VALUES (?,?,100,1)", (dst, text))
+    # 2026-12-23: Hakimadan qolgan barcha Stories loyihalari olib tashlandi (hech kimga o'tmaydi).
+    # Bir marta bajariladi; ishlangan kunlar puli saqlanadi (_stories_project_earn).
+    mark = "stories_removed_hakima"
+    if not conn.execute("SELECT 1 FROM settings WHERE skey=?", (mark,)).fetchone():
+        conn.execute("UPDATE checklist_items SET active=0 WHERE person=? AND text LIKE ?",
+                     ("Hakima", STORIES_PREFIX + "%"))
+        conn.execute("INSERT INTO settings (skey, svalue) VALUES (?,?)", (mark, "1"))
 
 
 def _checklist_for(conn, person, cdate=None):
