@@ -542,7 +542,8 @@ SALARY = {
     # (CREATIVE_PROJECTS bo'yicha, qabul qilingan g'oyalarga qarab to'lanadi).
     # KADR MEDIA rahbarligi, kun yopish, ba'zida montaj va operatorlik qoladi.
     "Shodiya": {"title": "Kreativ strateg + montajchi + operator", "som": {"Fiksa": 1000000},
-                "lead": True, "montaj": True, "operator": True, "creative_strategist": True},
+                "lead": True, "montaj": True, "operator": True, "creative_strategist": True,
+                "stories_projects_usd": True},   # 2026-12-23: Negina Zufarova stories'i Hakimadan o'tdi
     # Sotuv operatori — komissiya (% sotuvdan) hali kelishilmagan, keyin qo'shiladi.
     "Nodira": {"title": "Sotuv operatori", "som": {"Fiksa": 1000000, "Intizom": 500000}},
     # Gulro (2026-11-17, Nodira o'rniga): Fiksa 1 mln + Intizom 500k (+ mukammal davomat 500k) + sotuvdan % (keyin aniqlanadi)
@@ -6863,6 +6864,8 @@ def _otpusk_eligible(conn, person, today=None):
 
 
 STORIES_PREFIX = "Stories: "
+# Stories puli shu oydan boshlab hisoblanadi (eski oylar qayta hisoblanib o'zgarmasin)
+STORIES_SINCE = {"Shodiya": "2026-12"}
 
 
 def _stories_assigned_projects(conn, name):
@@ -6879,14 +6882,28 @@ def _stories_project_earn(conn, name, ym, rate):
     STORIES_PROJECT_SOM so'm, WORKDAYS_PER_MONTH kunga bo'lingan holda, faqat
     haqiqatan 'story qo'yildi' deb belgilangan kunlar uchun (0dan boshlab,
     loyiha oyiga hech qachon to'liq summadan oshmaydi)."""
+    if ym < STORIES_SINCE.get(name, ""):
+        return []
+    # O'chirilgan (boshqaga o'tkazilgan) punktda shu oyda ishlangan kunlar bo'lsa,
+    # u pul saqlanadi; bir loyihaning qayta qo'shilgan punktlari birga sanaladi.
+    rows = conn.execute(
+        "SELECT id, text, active FROM checklist_items WHERE person=? AND text LIKE ? ORDER BY sort, id",
+        (name, STORIES_PREFIX + "%")).fetchall()
+    dates, active = {}, set()
+    for r in rows:
+        proj = r["text"][len(STORIES_PREFIX):].strip()
+        if r["active"]:
+            active.add(proj)
+        done = conn.execute(
+            "SELECT cdate FROM checklist_done WHERE item_id=? AND done=1 AND CAST(cdate AS TEXT) LIKE ?",
+            (r["id"], ym + "%")).fetchall()
+        dates.setdefault(proj, set()).update(str(d["cdate"])[:10] for d in done)
     items = []
-    for a in _stories_assigned_projects(conn, name):
-        days = conn.execute(
-            "SELECT COUNT(DISTINCT cd.cdate) AS n FROM checklist_done cd "
-            "WHERE cd.item_id=? AND cd.done=1 AND CAST(cd.cdate AS TEXT) LIKE ?",
-            (a["item_id"], ym + "%")).fetchone()["n"] or 0
-        days = min(days, WORKDAYS_PER_MONTH)
-        items.append({"project": a["project"], "days": days,
+    for proj, dd in dates.items():
+        if proj not in active and not dd:
+            continue
+        days = min(len(dd), WORKDAYS_PER_MONTH)
+        items.append({"project": proj, "days": days,
                       "amount": int(round(STORIES_PROJECT_SOM * days / WORKDAYS_PER_MONTH))})
     return items
 
@@ -7038,7 +7055,7 @@ def compute_salary(conn, name, rate, ym=None):
             kind = "auto"
             lbl = f"{label} (${usd}) · {closed}/{wd} kun yopilgan"
         comps.append({"label": lbl, "amount": amt, "kind": kind})
-    if cfg.get("stories_projects_usd"):
+    if cfg.get("stories_projects_usd") and ym >= STORIES_SINCE.get(name, ""):
         # Har biriktirilgan loyiha uchun alohida — kun yopish intizomiga EMAS,
         # faqat haqiqatan o'sha loyihaning "Stories: X" punkti belgilangan
         # kunlarga bog'liq (0dan boshlab, oyiga loyiha boshiga maksimal $100).
@@ -9551,6 +9568,11 @@ def _onboarding_pending(conn, user):
 STORIES_SEED = {
     "Hakima": ("Arab tili o’qtuvchi", "Negina Zufarova"),   # 2026-12-12
 }
+# Stories loyihasini bir xodimdan boshqasiga o'tkazish: (loyiha, kimdan, kimga).
+# Bir marta bajariladi — qabul qiluvchida shu punkt paydo bo'lgach qayta tegilmaydi.
+STORIES_TRANSFERS = (
+    ("Negina Zufarova", "Hakima", "Shodiya"),   # 2026-12-23
+)
 
 
 def _seed_checklist(conn):
@@ -9567,6 +9589,11 @@ def _seed_checklist(conn):
             if not conn.execute("SELECT 1 FROM checklist_items WHERE person=? AND text=?", (person, text)).fetchone():
                 conn.execute("INSERT INTO checklist_items (person, text, sort, active) VALUES (?,?,?,1)",
                              (person, text, 100 + i))
+    for proj, src, dst in STORIES_TRANSFERS:
+        text = STORIES_PREFIX + proj
+        if not conn.execute("SELECT 1 FROM checklist_items WHERE person=? AND text=?", (dst, text)).fetchone():
+            conn.execute("UPDATE checklist_items SET active=0 WHERE person=? AND text=?", (src, text))
+            conn.execute("INSERT INTO checklist_items (person, text, sort, active) VALUES (?,?,100,1)", (dst, text))
 
 
 def _checklist_for(conn, person, cdate=None):
