@@ -291,6 +291,8 @@ const NAV_ITEMS = [
   // Jamoa
   { view: 'dashboard', icon: '▦', label: 'Boshqaruv',     roles: ['ceo', 'coordinator', 'lead'] },
   { view: 'control',   icon: '🧭', label: 'Nazorat markazi', roles: ['ceo', 'coordinator', 'lead'] },
+  // Jamoaning 3D virtual ofisi — alohida sahifa (/ofis/)
+  { view: 'ofis',      icon: '🏢', label: 'Ofis',          roles: ['ceo', 'coordinator', 'lead', 'editor', 'smm', 'sales'], url: '/ofis/' },
   { view: 'advisor',   icon: '💼', label: 'Moliyachi',     roles: ['ceo'] },
   { view: 'projects',  icon: '▣', label: 'Loyihalar',     roles: ['ceo', 'coordinator', 'lead'] },
   { view: 'scripts',   icon: '✎', label: 'Ssenariylar',   roles: ['ceo', 'coordinator', 'lead'] },
@@ -332,6 +334,13 @@ const NAV_FOR = (role) => NAV_ITEMS.filter((n) =>
 
 const navMBtn = (n) => `<button class="m-btn" data-view="${n.view}"><span>${n.icon}</span>${n.label}</button>`;
 
+// Alohida sahifali bo'lim (masalan Ofis) bosilsa — o'sha sahifa ochiladi
+function openNavUrl(view) {
+  const n = NAV_ITEMS.find((x) => x.view === view && x.url);
+  if (n) window.location.href = n.url;
+  return !!n;
+}
+
 function buildNav() {
   const items = NAV_FOR(ME.role);
   $('#navMenu').innerHTML = items.map((n) =>
@@ -342,7 +351,7 @@ function buildNav() {
     ? items.map(navMBtn).join('')
     : items.slice(0, 4).map(navMBtn).join('') + `<button class="m-btn" data-more="1"><span>⋯</span>Ko'proq</button>`;
   document.querySelectorAll('.nav-btn, .m-btn[data-view]').forEach((b) =>
-    b.addEventListener('click', () => { VIEW = b.dataset.view; FILTER = 'all'; SEARCH = ''; render(); })
+    b.addEventListener('click', () => { if (openNavUrl(b.dataset.view)) return; VIEW = b.dataset.view; FILTER = 'all'; SEARCH = ''; render(); })
   );
   const moreBtn = document.querySelector('#mobileNav .m-btn[data-more]');
   if (moreBtn) moreBtn.addEventListener('click', openMoreMenu);
@@ -354,6 +363,7 @@ function openMoreMenu() {
   ).join('');
   openModal('Menyu', `<div class="more-menu">${list}</div>`, () => {
     $('#modalBody').querySelectorAll('.more-item').forEach((b) => b.addEventListener('click', () => {
+      if (openNavUrl(b.dataset.view)) return;
       VIEW = b.dataset.view; FILTER = 'all'; SEARCH = ''; closeModal(); render();
     }));
   });

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Kadr virtual ofis</title>
+<meta name="claude:search" content="3D virtual ofis: 11 xodim montaj, syomka, ssenariy, reja, sotuv va SMM joylarida o'z ishi bilan band, online xodimlar devordagi ekranda ko'rinadi. Kadr Studio planirovkasi asosida: White va Black xonalari, resepshen, jamoa xonasi, mijozlar devori, gong bor. Xodimni bosib ishini va ko'rinishini almashtirish mumkin. Isometrik o'yin ko'rinishi, The Sims uslubida.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@500;600;800&family=Caveat:wght@700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#2456f0;--deep:#0c1f63;--ink:#fff;--card:#0c1f63e6;--hot:#ff5a3c;--soft:#c9d6ff}
+:root.tun{--bg:#101c4d;--deep:#070f30;--card:#070f30e6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.35 Onest,system-ui,sans-serif;overflow:hidden;transition:background 1s}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas:active{cursor:grabbing}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;min-height:44px}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+header{position:fixed;left:24px;top:20px;pointer-events:none}
+h1{margin:0;font-weight:800;font-size:clamp(28px,3.6vw,44px);line-height:1.05}
+header p{margin:6px 0 0;font-size:15px;color:var(--soft)}header a{color:#fff;pointer-events:auto}
+#yon{position:fixed;right:16px;top:16px;bottom:16px;width:268px;background:var(--card);border-radius:22px;padding:14px 10px 10px;display:flex;flex-direction:column}
+#yon h2{margin:0 8px 8px;font-size:18px;font-weight:800}
+#jamoa{overflow:auto;display:grid;gap:2px;align-content:start}
+#jamoa button{display:grid;grid-template-columns:12px minmax(0,1fr);gap:0 10px;align-items:center;text-align:left;border-radius:12px;padding:6px 8px}
+#jamoa button:hover{background:#ffffff1a}#jamoa button[aria-pressed=true]{background:#fff;color:var(--deep)}
+#jamoa .dot{width:12px;height:12px;border-radius:50%;grid-row:span 2}
+#jamoa b{font-weight:800;font-size:15px;line-height:1.2}#jamoa p{margin:0;font-size:13px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#jamoa i{font-style:normal}#jamoa button[aria-pressed=true] p{color:#40518f}#jamoa .yoq{opacity:.6}
+#xonalar{position:fixed;left:20px;top:92px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 320px)}
+#xonalar button{background:var(--card);border-radius:12px;padding:8px 14px;font-weight:600;font-size:14px}#xonalar button:hover{background:var(--deep)}#xonalar button[aria-pressed=true]{background:#fff;color:var(--deep)}
+#voqea{position:fixed;left:20px;bottom:20px;display:flex;gap:8px;flex-wrap:wrap;max-width:calc(100% - 320px)}
+#voqea button{background:var(--card);border-radius:14px;padding:10px 16px;font-weight:600;font-size:15px}
+#voqea button:hover{background:var(--deep)}
+#voqea .asos{background:var(--hot)}#voqea .asos:hover{background:#e5452a}
+.belgi{position:fixed;left:0;top:0;pointer-events:none;background:#fff;color:var(--deep);border-radius:10px;padding:4px 9px;font-size:13px;line-height:1.2;font-weight:800;white-space:nowrap;text-align:center;will-change:transform}
+.belgi b{display:block;font-weight:800}.belgi small{display:none;font-weight:600;font-size:13px;color:#40518f}.belgi::after{content:"";position:absolute;left:calc(50% - 1px);top:100%;width:2px;height:var(--h,5px);background:#fff}.belgi[hidden]{display:none}
+.belgi.katta{z-index:2}.belgi.katta small{display:block}
+#panel{position:absolute;inset:0;background:var(--deep);border-radius:22px;padding:18px 16px;overflow:auto}
+#panel[hidden]{display:none}
+#panel h2{margin:0 40px 0 0;font-size:24px;font-weight:800;line-height:1.1}
+#panel>p{margin:6px 0 0;font-size:15px;color:var(--soft)}
+#panel h3{margin:14px 0 6px;font-size:14px;font-weight:600}
+.qator{display:flex;flex-wrap:wrap;gap:6px}
+.qator button{background:#ffffff1f;border-radius:11px;padding:6px 11px;font-size:14px;font-weight:600;text-align:left}
+.qator button[aria-pressed=true]{background:#fff;color:var(--deep)}
+.ranglar{display:grid;grid-template-columns:repeat(4,1fr)}.qator .rang{padding:0;border:3px solid transparent}.qator .rang[aria-pressed=true]{border-color:#fff}
+#yop{position:absolute;right:8px;top:8px;width:44px;font-size:22px}
+#zona{position:fixed;left:20px;top:72px;display:flex;gap:6px;flex-wrap:wrap}#zona[hidden]{display:none}#zona button{background:var(--card);border-radius:12px;padding:8px 14px;font-weight:600;font-size:14px}#zona button[aria-pressed=true]{background:#ffc533;color:var(--deep)}
+#ofisd{display:block;text-align:left;margin:0 2px 8px;padding:9px 12px 10px;border-radius:14px;background:#ffffff1a}#ofisd:hover{background:#ffffff2e}#ofisd b{font-weight:800;font-size:15px}#ofisd small,.dar small{display:block;font-size:13px;color:var(--soft)}
+.yul{height:8px;border-radius:5px;background:#ffffff2e;margin:6px 0 5px;overflow:hidden}.yul span{display:block;height:100%;border-radius:5px;background:#ffc533;transition:width .8s}
+.dar{margin-top:12px;background:#ffffff17;border-radius:14px;padding:10px 12px}.dar b{display:flex;align-items:center;gap:8px;font-weight:800}.dar i,.belgi i{font-style:normal;color:#fff;border-radius:50%;display:inline-grid;place-items:center;font-weight:800}.dar i{width:24px;height:24px;font-size:14px}.belgi i{width:17px;height:17px;font-size:12px;margin-right:5px;vertical-align:1px}
+.bosq{display:grid;gap:6px;margin-top:14px}.bosq>*{display:grid;grid-template-columns:32px 1fr;column-gap:10px;align-items:center;text-align:left;padding:8px 10px;border-radius:14px;background:#ffffff12;min-height:44px}.bosq i{grid-row:span 2;font-style:normal;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#ffffff26;font-weight:800}.bosq b{font-weight:800;font-size:15px}.bosq small{font-size:13px;color:var(--soft)}.bosq .ochildi i{background:#ffc533;color:var(--deep)}.bosq button:hover{background:#ffffff2b}
+#gap{position:fixed;left:0;top:0;z-index:2;pointer-events:none;background:#0c1f63;color:#fff;border:2px solid #4fe3ff;border-radius:16px 16px 16px 5px;padding:8px 13px;font-weight:600;font-size:14px;line-height:1.3;max-width:250px;width:max-content;text-align:left;will-change:transform}#gap[hidden]{display:none}
+#yakun{position:fixed;inset:0;z-index:4;cursor:pointer;text-align:center}#yakun[hidden]{display:none}#yozuv{position:absolute;left:12%;right:12%;top:14.4vh;display:flex;flex-direction:column;align-items:center;font-size:min(8.2vw,6.4vh)}#yakk{margin:0 0 -.36em;z-index:1;font-weight:800;font-size:.47em;line-height:1.2;background:#ffc533;color:var(--deep);border-radius:.6em;padding:.34em .8em}#yakm{margin:0;font-weight:800;font-size:1em;line-height:1.12;text-wrap:balance;background:#fff;color:#0c1f63;border-radius:.5em;padding:.52em .7em .42em}#yakm span{display:inline-block}#yakm b{color:#e5452a;font-weight:800}.belgisiz #belgilar{display:none}
+#yakf{position:absolute;inset:0;background:#fff;opacity:0}#yakun::after{content:"";position:absolute;left:12%;bottom:9vh;height:6px;border-radius:4px;background:#ffffffd9;width:calc(76% * var(--f,0) / 100%)}
+@media(orientation:landscape){#yozuv{top:4vh}#yakun::after{bottom:4vh}}.video #yakun::after{display:none}
+.yakun{background:radial-gradient(circle at 50% 58%,#4a78ff,#2456f0 62%)}.yakun header,.yakun #yon,.yakun #xonalar,.yakun #zona,.yakun #voqea,.yakun #xabar,.yakun #gap{display:none!important}.yakun .belgi{font-size:max(13px,2.3vmin);padding:.35em .7em;border-radius:.7em}.yakun .belgi i{width:1.35em;height:1.35em;font-size:.92em}
+#xabar{position:fixed;left:calc(50% - 142px);top:26px;transform:translate(-50%,-12px);opacity:0;background:#fff;color:var(--deep);font-weight:800;border-radius:16px;padding:12px 20px;transition:.35s;pointer-events:none;text-align:center;max-width:calc(100% - 32px)}
+#xabar{z-index:3}body:not(.tv).ichkari #xabar{top:126px}#xabar.bor{opacity:1;transform:translate(-50%,0)}
+#yuk{position:fixed;inset:0;z-index:60;background:var(--bg);display:grid;place-items:center;font-weight:600;text-align:center;padding:24px}#yuk a{color:#fff}
+.tv #yon,.tv #xonalar,.tv #zona,.tv #voqea button:not(#tvb){display:none}.tv #xabar{left:50%;font-size:26px;padding:16px 30px;border-radius:22px}.tv .belgi{font-size:16px}.tv #voqea{opacity:.35}
+.jonli .namuna,.ichkari header{display:none}body:not(.tv).ichkari #xonalar{top:20px}
+@media(max-width:800px){
+ header{left:16px;top:14px}header p{font-size:13px}h1{font-size:26px}
+ #yon{left:10px;right:10px;top:auto;bottom:10px;width:auto;padding:8px;border-radius:18px;max-height:50%}
+ #yon h2.sarlavha{display:none}#jamoa{display:flex;overflow-x:auto;gap:4px;scroll-snap-type:x proximity}#jamoa button{flex:0 0 128px;scroll-snap-align:start}#jamoa p i{display:none}
+ #panel{position:static;padding:10px;background:none;max-height:100%}#panel h2{font-size:21px}.ochiq #jamoa{display:none}
+ #xonalar{left:0;right:0;top:74px;max-width:none;flex-wrap:nowrap;overflow-x:auto;padding:0 10px}#xonalar button{flex:none;padding:8px 12px;font-size:13px}.ichkari #xonalar{top:14px!important}.ochiq #xonalar{display:none}
+ #ofisd{position:fixed;right:10px;top:10px;width:150px;margin:0;padding:6px 10px 7px;background:var(--card)}#ofisd small{display:none}#ofisd b{font-size:13px}.ichkari #ofisd,.ochiq #ofisd{display:none}#zona{left:0;right:0;top:66px;flex-wrap:nowrap;overflow-x:auto;padding:0 10px}#zona button{flex:none;font-size:13px;padding:8px 12px}#gap{font-size:13px;max-width:210px}body:has(#xabar.bor) #gap{opacity:0}
+ #voqea{left:0;right:0;bottom:80px;max-width:none;flex-wrap:nowrap;overflow-x:auto;padding:0 10px;gap:6px}#voqea button{flex:none;font-size:13px;padding:8px 12px}.ochiq #voqea{display:none}
+ .belgi{font-size:12px;padding:3px 7px}#xabar{left:50%;top:122px;font-size:14px;width:max-content}
+}
+</style>
+</head>
+<body>
+<div id="yuk">Ofis ochilmoqda</div>
+<canvas id="sahna" tabindex="0" aria-label="3D ofis, sudrab aylantiring"></canvas>
+<header><h1>Kadr ofis</h1><p id="izoh">Topshiriqlar namunaviy</p></header>
+<div id="belgilar"></div>
+<div id="gap" hidden></div>
+<nav id="xonalar" aria-label="Xonalar"></nav>
+<nav id="zona" aria-label="Black xona devorlari" hidden></nav>
+<div id="voqea">
+  <button class="asos namuna" id="qabul">Video qabul qilindi</button>
+  <button class="namuna" id="mijoz">Yangi mijoz keldi</button>
+  <button class="namuna" id="almash">Ish almashtirish</button>
+  <button class="namuna" id="darajab">Daraja oshdi</button>
+  <button id="yakunb">Kun yakuni</button>
+  <button id="kun">Tun</button>
+  <button id="tvb">TV rejimi</button>
+</div>
+<aside id="yon"><h2 class="sarlavha" id="soni"></h2><button id="ofisd"></button><div id="jamoa"></div><section id="panel" hidden></section></aside>
+<div id="xabar" role="status"></div>
+<section id="yakun" aria-label="Kun yakuni, yopish uchun bosing" hidden><div id="yozuv"><p id="yakk"></p><h2 id="yakm"></h2></div><div id="yakf"></div></section>
+<script src="vendor/three.min.js"></script>
+<script src="devor.js"></script>
+<script src="xona.js"></script>
+<script src="odam.js"></script>
+<script src="onlayn.js"></script>
+<script src="oyin.js"></script>
+<script src="ofis.js"></script>
+</body>
+</html>
