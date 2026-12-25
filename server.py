@@ -1081,6 +1081,9 @@ def send_telegram_document(file_bytes, filename, caption, chat_id=None):
 # ------------------------------------------------------------
 #  Database — bitta interfeys, ikki dvigatel (SQLite / Postgres)
 # ------------------------------------------------------------
+YOZUV = {"n": 0}   # shu serverdagi bazaga yozuvlar soni: virtual ofis keshi faqat biror narsa o'zgarganda yangilanadi
+
+
 class Conn:
     """Yagona ulanish o'rami: '?' belgilarini Postgres uchun '%s' ga aylantiradi."""
 
@@ -1102,6 +1105,7 @@ class Conn:
 
     def commit(self):
         self.raw.commit()
+        YOZUV["n"] += 1
 
     def close(self):
         self.raw.close()
@@ -8928,6 +8932,324 @@ def api_brief_today(user):
 
 
 # ------------------------------------------------------------
+#  VIRTUAL OFIS — kim hozir nima ish bilan band (3D sahifa: /ofis/)
+#  Faqat ish turi va loyiha nomi beriladi: pul, kechikish, telefon, topshiriq matni CHIQMAYDI.
+# ------------------------------------------------------------
+OFIS_MIJOZ_MAQSAD = 30        # 2027 maqsad: Kadr Media'da 30 mijoz
+_OFIS_KESH = {"ts": 0.0, "data": None, "yozuv": -1, "gacha": 0.0}
+_OFIS_KIM = {}                # token -> (user, yozuv, vaqt): har 20 soniyalik so'rov bazani bezovta qilmasin
+_OFIS_QULF = threading.Lock()
+_OFIS_ENG_KOP = 600           # hech narsa yozilmasa ham shuncha soniyada bir yangilanadi
+_OFIS_AI_TURI = ("ai_video", "ai_karusel")
+_OFIS_OCHIQ = "(status IS NULL OR status<>'bekor_qilindi')"
+
+
+OFIS_ONLAYN = {"Hakima": "Ssenarist", "Oygul": "Montajchi"}   # uydan ishlaydi: ofisda devordagi ekranda ko'rinadi (lavozim maosh jadvalida bo'lmasa shu olinadi)
+OFIS_YOQ = ("Umid", "Muhammadyusuf")       # Dilshod 2026-12-25: hozir jamoada yo'q, ofisda ko'rsatilmaydi (maosh hisobiga tegilmagan)
+
+
+def _ofis_xodimlar():
+    """Ofisda ko'rinadigan jamoa: CEO, ketganlar va hozir yo'qlarsiz, online xodimlar bilan."""
+    return [n for n in dict.fromkeys([*(k for k, c in SALARY.items() if c.get("title") != "CEO"), *OFIS_ONLAYN])
+            if n not in LEFT_DATE and n not in FROZEN_USERS and n not in OFIS_YOQ]
+
+
+def _ofis_lavozim(n):
+    return SALARY[n]["title"] if n in SALARY else OFIS_ONLAYN[n]
+
+
+def _ofis_vaqt(dt, now):
+    """Muddatni qisqa yozadi. Muddati o'tgan bo'lsa hech narsa demaydi (ekranda ayblov bo'lmasin)."""
+    if not dt or dt < now:
+        return ""
+    kun = (dt.date() - now.date()).days
+    soat = dt.strftime("%H:%M")
+    return (f"Bugun {soat} gacha" if kun == 0 else f"Ertaga {soat} gacha" if kun == 1
+            else dt.strftime("%d.%m") + " gacha")
+
+
+# Ofisdagi daraja (o'yin): montajchilarda dashboard lavozimining o'zi, qolganlarda asosiy ishi soniga qarab.
+# (lavozimdagi so'z, birlik, bir daraja uchun nechta). Pulga ta'sir qilmaydi.
+_OFIS_DARAJA = [("AI kreator", "video", RANK_STEP), ("SMM", "joylangan video", 100), ("Ssenarist", "ssenariy", 100),
+                ("Sotuv", "yangi mijoz", 10), ("Studio", "bron", 50), ("strateg", "chiqqan video", 100),
+                ("Operator", "syomka", 50), ("Montajchi", "video", RANK_STEP)]
+
+
+def _ofis_darajalar(conn, bugun):
+    """{ism: {d, foiz, qoldi, birlik}} va bugun darajasi oshganlar ro'yxati."""
+    def soni(sql, args=()):
+        return {r["kim"]: (r["n"] or 0, r["b"] or 0) for r in conn.execute(sql, args).fetchall() if r["kim"]}
+
+    like = bugun + "%"
+    ok = "status IN ('qabul_qilindi','joylandi')"
+    ball = soni("SELECT editor AS kim, SUM(" + _RANK_POINTS_SQL + ") AS n, SUM(CASE WHEN approved_at LIKE ? THEN "
+                + _RANK_POINTS_SQL + " ELSE 0 END) AS b FROM videos WHERE " + ok + " GROUP BY editor", (like,))
+    dona = soni("SELECT editor AS kim, COUNT(*) AS n, SUM(CASE WHEN approved_at LIKE ? THEN 1 ELSE 0 END) AS b "
+                "FROM videos WHERE " + ok + " GROUP BY editor", (like,))
+    syomka = soni("SELECT operator AS kim, COUNT(*) AS n, SUM(CASE WHEN sdate=? THEN 1 ELSE 0 END) AS b "
+                  f"FROM shoots WHERE sdate<=? AND {_OFIS_OCHIQ} GROUP BY operator", (bugun, bugun))
+    for k, (n, b) in soni("SELECT operator AS kim, COUNT(*) AS n, SUM(CASE WHEN bdate=? THEN 1 ELSE 0 END) AS b "
+                          f"FROM studio_bookings WHERE bdate<=? AND {_OFIS_OCHIQ} GROUP BY operator", (bugun, bugun)).items():
+        e = syomka.get(k, (0, 0))
+        syomka[k] = (e[0] + n, e[1] + b)
+    hisob = {
+        "joylangan video": soni("SELECT posted_by AS kim, COUNT(*) AS n, SUM(CASE WHEN posted_at LIKE ? THEN 1 ELSE 0 END) AS b "
+                                "FROM videos WHERE status='joylandi' GROUP BY posted_by", (like,)),
+        "ssenariy": soni("SELECT author AS kim, COUNT(*) AS n, SUM(CASE WHEN sdate=? THEN 1 ELSE 0 END) AS b "
+                         f"FROM scenarist_scripts WHERE {_OFIS_OCHIQ} GROUP BY author", (bugun,)),
+        "yangi mijoz": soni("SELECT assigned_to AS kim, COUNT(*) AS n, SUM(CASE WHEN CAST(updated_at AS TEXT) LIKE ? THEN 1 ELSE 0 END) AS b "
+                            "FROM leads WHERE stage='mijoz' GROUP BY assigned_to", (like,)),
+        "bron": soni("SELECT created_by AS kim, COUNT(*) AS n, SUM(CASE WHEN CAST(created_at AS TEXT) LIKE ? THEN 1 ELSE 0 END) AS b "
+                     f"FROM studio_bookings WHERE {_OFIS_OCHIQ} GROUP BY created_by", (like,)),
+        "chiqqan video": soni("SELECT p.responsible AS kim, COUNT(*) AS n, SUM(CASE WHEN v.posted_at LIKE ? THEN 1 ELSE 0 END) AS b "
+                              "FROM videos v JOIN projects p ON p.name=v.project WHERE v.status='joylandi' GROUP BY p.responsible", (like,)),
+        "syomka": syomka}
+    natija, oshgan = {}, []
+    for ism in _ofis_xodimlar():
+        lavozim = _ofis_lavozim(ism)
+        mos = [q for q in _OFIS_DARAJA if q[0] in lavozim]
+        _, birlik, qadam = min(mos, key=lambda q: lavozim.index(q[0])) if mos else ("", "syomka", 50)
+        if birlik == "video":
+            ai = lavozim.startswith("AI")   # AI kreator ishlari lavozim balliga kirmaydi, shuning uchun dona sanaladi
+            n, b = (dona if ai else ball).get(ism, (0, 0))
+            n = n if ai else eff_count(ism, n)
+        else:
+            n, b = hisob[birlik].get(ism, (0, 0))
+        n, b = int(n), int(b)
+        d = min(n // qadam, len(RANKS) - 1)
+        oxirgi = d == len(RANKS) - 1
+        natija[ism] = {"d": d, "foiz": 100 if oxirgi else round((n - d * qadam) / qadam * 100),
+                       "qoldi": 0 if oxirgi else (d + 1) * qadam - n, "birlik": birlik}
+        if d > min((n - b) // qadam, len(RANKS) - 1):
+            oshgan.append({"ism": ism, "d": d})
+    return natija, oshgan
+
+
+def _ofis_kun(conn, now, bugungi_syomka, oshgan):
+    """Kun yakuni videosi uchun qisqa hisob: faqat sonlar va ismlar."""
+    bugun, ertaga = now.date().isoformat(), (now.date() + datetime.timedelta(days=1)).isoformat()
+    like = bugun + "%"
+
+    def rows(sql, args=()):
+        return [dict(r) for r in conn.execute(sql, args).fetchall()]
+
+    def bitta(sql, args=()):
+        return conn.execute(sql, args).fetchone()["n"] or 0
+
+    qabul = rows("SELECT editor FROM videos WHERE status IN ('qabul_qilindi','joylandi') AND approved_at LIKE ? ORDER BY approved_at", (like,))
+    joy = rows("SELECT posted_by, COUNT(*) AS n FROM videos WHERE status='joylandi' AND posted_at LIKE ? GROUP BY posted_by ORDER BY n DESC", (like,))
+    s = rows(f"SELECT operator, room FROM shoots WHERE sdate=? AND {_OFIS_OCHIQ} ORDER BY start_time DESC", (bugun,)) or rows(
+        f"SELECT operator, room FROM studio_bookings WHERE bdate=? AND {_OFIS_OCHIQ} ORDER BY start_time DESC", (bugun,))
+    eski = {r["client"] for r in rows("SELECT DISTINCT client FROM projects WHERE CAST(created_at AS TEXT) NOT LIKE ?", (like,))}
+    yangi = {r["client"] for r in rows("SELECT DISTINCT client FROM projects WHERE CAST(created_at AS TEXT) LIKE ? AND COALESCE(frozen,0)=0", (like,))}
+    return {"qabul": len(qabul), "kim": list(dict.fromkeys(r["editor"] for r in qabul if r["editor"] in _ofis_xodimlar())),
+            "syomka": bugungi_syomka, "xona": ((s[0]["room"] if s else "") or "").capitalize(), "operator": (s[0]["operator"] if s else "") or "",
+            "joylandi": sum(r["n"] for r in joy), "smm": (joy[0]["posted_by"] if joy else "") or "",
+            "ssenariy": bitta(f"SELECT COUNT(*) AS n FROM scenarist_scripts WHERE sdate=? AND {_OFIS_OCHIQ}", (bugun,)),
+            "yangiMijoz": len({c for c in yangi if c} - eski), "daraja": oshgan,
+            "ertaga": bitta(f"SELECT COUNT(*) AS n FROM shoots WHERE sdate=? AND {_OFIS_OCHIQ}", (ertaga,))
+            + bitta(f"SELECT COUNT(*) AS n FROM studio_bookings WHERE bdate=? AND {_OFIS_OCHIQ}", (ertaga,))}
+
+
+def _ofis_hisobla(conn, now):
+    bugun, soat = now.date().isoformat(), now.strftime("%H:%M")
+
+    def rows(sql, args=()):
+        return [dict(r) for r in conn.execute(sql, args).fetchall()]
+
+    yoq = {r["person"]: "Ta'tilda" for r in rows(
+        "SELECT person FROM otpusk_requests WHERE status='approved' AND start_date<=? AND end_date>=?", (bugun, bugun))}
+    for r in rows("SELECT person FROM offsite_requests WHERE status='approved' AND odate=?", (bugun,)):
+        if r["person"] not in OFIS_ONLAYN:   # online xodim doim ofisdan tashqarida
+            yoq.setdefault(r["person"], "Ofisdan tashqarida")
+
+    syomka, bugungi_syomka = {}, 0
+    for sql in (f"SELECT operator, start_time, end_time, room, project AS nom FROM shoots WHERE sdate=? AND {_OFIS_OCHIQ}",
+                f"SELECT operator, start_time, end_time, room, '' AS nom FROM studio_bookings WHERE bdate=? AND {_OFIS_OCHIQ}"):
+        for r in rows(sql, (bugun,)):
+            bugungi_syomka += 1
+            a, b = (r["start_time"] or "")[:5], (r["end_time"] or "")[:5]
+            if r["operator"] and a and b and a <= soat < b:
+                syomka[r["operator"]] = {"ish": "syomka", "loyiha": r["nom"] or "Studiya broni",
+                                         "muddat": f"{b} gacha", "xona": (r["room"] or "").capitalize()}
+
+    videolar = rows("SELECT id, title, project, editor, status, vtype, due_at, assigned_at, created_at "
+                    "FROM videos WHERE status IN ('biriktirildi','qaytarildi','montaj_qilindi','sifat_ok','qabul_qilindi')")
+    navbat = {}
+    for v in videolar:
+        if v["status"] in ("biriktirildi", "qaytarildi"):
+            v["dl"] = _video_deadline_dt(v)
+            navbat.setdefault(v["editor"], []).append(v)
+    sifat = sum(1 for v in videolar if v["status"] == "montaj_qilindi")
+    tasdiq = sum(1 for v in videolar if v["status"] == "sifat_ok")
+    joylash = sum(1 for v in videolar if v["status"] == "qabul_qilindi")
+
+    ssen = {}
+    for r in rows("SELECT author, title, project FROM scripts WHERE status IN ('yozilmoqda','qaytarildi') ORDER BY id"):
+        ssen.setdefault(r["author"], []).append(r)
+    ssen_soni = sum(len(x) for x in ssen.values())
+    loyihalar = rows("SELECT name, client, responsible, ssenarist, deadline, plan, done_ssenariy, done_joylash "
+                     "FROM projects WHERE COALESCE(frozen,0)=0 ORDER BY deadline")
+    lid = {}
+    for r in rows("SELECT assigned_to, COUNT(*) AS n FROM leads WHERE stage NOT IN ('mijoz','rad') GROUP BY assigned_to"):
+        lid[r["assigned_to"]] = r["n"]
+    topshiriq = {r["assignee"]: r["n"] for r in rows(
+        "SELECT assignee, COUNT(*) AS n FROM assigned_tasks WHERE tdate=? AND COALESCE(done,0)=0 GROUP BY assignee", (bugun,))}
+
+    uzoq = datetime.datetime.max
+
+    def montaj(n, ai):
+        l = [v for v in navbat.get(n, []) if (v["vtype"] in _OFIS_AI_TURI) == ai]
+        if not l:
+            return None
+        v = min(l, key=lambda x: x["dl"] or uzoq)
+        nom = v["project"] or v["title"] or "Video"
+        return {"ish": "ai" if ai else "montaj", "loyiha": nom + (f", yana {len(l) - 1} ta" if len(l) > 1 else ""),
+                "muddat": _ofis_vaqt(v["dl"], now) or f"Navbatda {len(l)} ta video"}
+
+    def ssenariy(n):
+        l = ssen.get(n)
+        if l:
+            return {"ish": "ssenariy", "loyiha": l[0]["project"] or l[0]["title"], "muddat": f"Yozilmoqda: {len(l)} ta"}
+        for p in loyihalar:
+            if p["ssenarist"] == n and (p["done_ssenariy"] or 0) < (p["plan"] or 0):
+                return {"ish": "ssenariy", "loyiha": p["name"], "muddat": f"{p['done_ssenariy'] or 0} / {p['plan']} tayyor"}
+
+    def smm(n):
+        if joylash and "SMM" in _ofis_lavozim(n):
+            return {"ish": "smm", "loyiha": f"{joylash} ta video joylashga tayyor", "muddat": "Bugun"}
+
+    def sotuv(n):
+        if n in CRM_USERS and lid.get(n):
+            return {"ish": "sotuv", "loyiha": f"{lid[n]} ta lid bilan aloqa", "muddat": "Bugun"}
+
+    def nazorat(n):
+        if n == QC_APPROVER and sifat:
+            return {"ish": "reja", "loyiha": f"Sifat nazorati, {sifat} ta video", "muddat": "Bugun"}
+
+    def reja(n):
+        l = [p for p in loyihalar if p["responsible"] == n and (p["done_joylash"] or 0) < (p["plan"] or 0)]
+        if l:
+            return {"ish": "reja", "loyiha": l[0]["name"], "muddat": f"{l[0]['done_joylash'] or 0} / {l[0]['plan']} video chiqdi"}
+        if topshiriq.get(n):
+            return {"ish": "reja", "loyiha": "Kun topshiriqlari", "muddat": f"Bugun {topshiriq[n]} ta"}
+
+    tartib = [("AI kreator", lambda n: montaj(n, True)), ("SMM", smm), ("Ssenarist", ssenariy), ("Sotuv", sotuv),
+              ("sifat", nazorat), ("Montajchi", lambda n: montaj(n, False)), ("ai", lambda n: montaj(n, True)), ("reja", reja)]
+    xodimlar = []
+    for n in _ofis_xodimlar():
+        if n in yoq and n not in syomka:
+            xodimlar.append({"ism": n, "yoq": yoq[n]})
+            continue
+        lavozim = _ofis_lavozim(n)
+        # avval lavozimidagi asosiy ishi, keyin qolganlari
+        asosiy = sorted((t for t in tartib if t[0] in lavozim), key=lambda t: lavozim.index(t[0]))
+        ish = syomka.get(n)
+        for _, f in asosiy + [t for t in tartib if t not in asosiy]:
+            ish = ish or f(n)
+        xodimlar.append({"ism": n, **(ish or {"ish": "dam", "loyiha": "Hozir topshiriq yo'q", "muddat": "Yangi ish kutmoqda"})})
+
+    yaqinda = (now - datetime.timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+    voqealar = [{"id": f"v{r['id']}-{r['approved_at']}", "ism": r["editor"], "matn": f"{r['editor']}: {r['project'] or r['title']} videosi qabul qilindi"}
+                for r in rows("SELECT id, editor, title, project, approved_at FROM videos "
+                              "WHERE status IN ('qabul_qilindi','joylandi') AND approved_at>=? ORDER BY approved_at", (yaqinda,))
+                if r["editor"] in _ofis_xodimlar()]
+    montajda = sum(len(x) for x in navbat.values())
+    darajalar, oshgan = _ofis_darajalar(conn, bugun)
+    for x in xodimlar:
+        x["daraja"] = darajalar[x["ism"]]
+    return {"xodimlar": xodimlar, "voqealar": voqealar,
+            "mijoz": {"soni": len({p["client"] for p in loyihalar if p["client"]}), "maqsad": OFIS_MIJOZ_MAQSAD},
+            "bosqich": [ssen_soni, bugungi_syomka, montajda, sifat + tasdiq, joylash],
+            "kun": _ofis_kun(conn, now, bugungi_syomka, oshgan), "kor": _ofis_kor(conn), "vaqt": soat}
+
+
+_OFIS_SOCH = ("qisqa", "jingalak", "uzun", "dum", "turmak", "romol", "kepka")
+
+
+def _ofis_kor(conn):
+    """Xodimlar tanlagan qahramon ko'rinishi: {ism: {soch, kiyim, ...}}."""
+    row = conn.execute("SELECT svalue FROM settings WHERE skey='ofis_kor'").fetchone()
+    try:
+        return json.loads(row["svalue"]) if row else {}
+    except ValueError:
+        return {}
+
+
+def api_ofis_kor(user, b):
+    """Qahramon ko'rinishini saqlaydi. Har kim faqat o'zinikini, CEO hammanikini o'zgartiradi."""
+    ism, k = b.get("ism") or "", b.get("kor") or {}
+    if ism not in _ofis_xodimlar() or not isinstance(k, dict):
+        return {"error": "Bunday xodim yo'q"}, 400
+    if user["role"] != "ceo" and user["name"] != ism:
+        return {"error": "Faqat o'z qahramoningizni o'zgartira olasiz"}, 403
+    if k.get("soch") not in _OFIS_SOCH or not re.fullmatch(r"#[0-9a-fA-F]{6}", str(k.get("kiyim") or "")):
+        return {"error": "Ko'rinish noto'g'ri"}, 400
+    toza = {"soch": k["soch"], "kiyim": k["kiyim"], **{x: 1 if k.get(x) else 0 for x in ("soqol", "kozoynak", "quloqchin")}}
+    conn = get_db()
+    try:
+        hammasi = _ofis_kor(conn)
+        hammasi[ism] = toza
+        conn.execute("DELETE FROM settings WHERE skey='ofis_kor'")
+        conn.execute("INSERT INTO settings (skey, svalue) VALUES (?,?)", ("ofis_kor", json.dumps(hammasi, ensure_ascii=False)))
+        conn.commit()
+    finally:
+        conn.close()
+    _OFIS_KESH["data"] = None
+    return {"ok": True}, 200
+
+
+def _ofis_keyingi(conn, now):
+    """Keyingi syomka/bron boshlanishi yoki tugashigacha (yoki yarim tungacha) necha soniya qolgani."""
+    bugun, soat = now.date().isoformat(), now.strftime("%H:%M")
+    vaqtlar = ["23:59"]
+    for sql in (f"SELECT start_time, end_time FROM shoots WHERE sdate=? AND {_OFIS_OCHIQ}",
+                f"SELECT start_time, end_time FROM studio_bookings WHERE bdate=? AND {_OFIS_OCHIQ}"):
+        for r in conn.execute(sql, (bugun,)).fetchall():
+            vaqtlar += [t[:5] for t in (r["start_time"], r["end_time"]) if t and re.fullmatch(r"\d\d:\d\d", t[:5])]
+    qolgan = [t for t in vaqtlar if t > soat]
+    if not qolgan:
+        return 60
+    h, m = map(int, min(qolgan).split(":"))
+    return max(1, (h * 60 + m) * 60 - (now.hour * 3600 + now.minute * 60 + now.second) + 1)
+
+
+def _ofis_user(token):
+    """Sessiyani bazadan faqat biror narsa yozilgan bo'lsa (yoki 10 daqiqada bir) qayta tekshiradi."""
+    k = _OFIS_KIM.get(token)
+    if k and k[1] == YOZUV["n"] and time.time() - k[2] < _OFIS_ENG_KOP:
+        return k[0]
+    n = YOZUV["n"]
+    user = user_from_token(token)
+    if len(_OFIS_KIM) > 200:
+        _OFIS_KIM.clear()
+    if user:
+        _OFIS_KIM[token] = (user, n, time.time())
+    else:
+        _OFIS_KIM.pop(token, None)
+    return user
+
+
+def api_ofis(user):
+    """Umumiy kesh: butun jamoa va televizor kun bo'yi ochiq tursa ham baza faqat biror narsa
+    yozilganda (15 soniyada ko'pi bilan bir marta), syomka boshlanib-tugaganda yoki 10 daqiqada bir so'raladi."""
+    if user["role"] == "client":
+        return {"error": "Ruxsat yo'q"}, 403
+    with _OFIS_QULF:
+        hozir, k = time.time(), _OFIS_KESH
+        if not k["data"] or hozir >= k["gacha"] or (k["yozuv"] != YOZUV["n"] and hozir - k["ts"] > 15):
+            n, now = YOZUV["n"], uz_now().replace(tzinfo=None)
+            conn = get_db()
+            try:
+                data = _ofis_hisobla(conn, now)
+                k.update(data=data, ts=hozir, yozuv=n, gacha=hozir + min(_OFIS_ENG_KOP, _ofis_keyingi(conn, now)))
+            finally:
+                conn.close()
+        data = k["data"]
+    return {**data, "men": user["name"], "ceo": user["role"] == "ceo"}, 200
+
+
+# ------------------------------------------------------------
 #  OYLIK ARXIV (payroll + moliya snapshot — "muzlatish")
 # ------------------------------------------------------------
 def _month_snapshot(conn, ym, actor):
@@ -11220,6 +11542,13 @@ class Handler(BaseHTTPRequestHandler):
             path = "/index.html"
         safe = os.path.normpath(path).lstrip("/")
         full = os.path.join(PUBLIC_DIR, safe)
+        if safe == "ofis":   # virtual ofis sahifasi (nisbiy fayllari uchun oxirida / kerak)
+            if not path.endswith("/"):
+                self.send_response(302)
+                self.send_header("Location", "/ofis/")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            full = os.path.join(full, "index.html")
         if not full.startswith(PUBLIC_DIR) or not os.path.isfile(full):
             full = os.path.join(PUBLIC_DIR, "index.html")  # SPA fallback
         ext = os.path.splitext(full)[1]
@@ -11228,6 +11557,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", CONTENT_TYPES.get(ext, "application/octet-stream"))
         self.send_header("Content-Length", str(len(data)))
+        if safe.startswith("ofis/vendor/"):   # 3D kutubxona o'zgarmaydi: telefonda har safar qayta yuklanmasin
+            self.send_header("Cache-Control", "public, max-age=2592000")
         self.end_headers()
         self.wfile.write(data)
 
@@ -11316,6 +11647,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_static(path)
 
         # --- Auth talab qilinadi ---
+        if path == "/api/ofis":
+            user = _ofis_user(self.headers.get("X-Token", ""))
+            return self._json(*(api_ofis(user) if user else ({"error": "Avtorizatsiya kerak"}, 401)))
         user = self._auth()
         if not user:
             return self._json({"error": "Avtorizatsiya kerak"}, 401)
@@ -11575,6 +11909,9 @@ class Handler(BaseHTTPRequestHandler):
         if not user:
             return self._json({"error": "Avtorizatsiya kerak"}, 401)
         b = self._body()
+        if path == "/api/ofis/kor":
+            res, code = api_ofis_kor(user, b)
+            return self._json(res, code)
         seg = [s for s in path.split("/") if s]
         r = user["role"]
 
