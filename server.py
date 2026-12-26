@@ -335,7 +335,8 @@ VIDEO_CHECKIN_ENABLED = False  # 2026-09-24: WiFi-geofence pilot davrida vaqtinc
 # tegishli emas — ular hali ham faqat WiFi orqali belgilanadi).
 # 2026-10-10: shu qoida Fazliddin (Android) uchun — dumaloq video bilan keldi deb belgilanadi.
 # 2026-11-03: Muhammadyusuf ham Android — dumaloq video bilan keldi deb belgilanadi.
-VIDEO_CHECKIN_EXEMPT = ("Fazliddin", "Muhammadyusuf", "Gulro", "Abdulloh", "Hakima")   # Gulro (@musfira_25) ham Android
+# 2026-12-26: Muhammadyusuf ketdi, Hakima onlaynga o'tdi — ikkalasi ro'yxatdan olindi.
+VIDEO_CHECKIN_EXEMPT = ("Fazliddin", "Gulro", "Abdulloh")   # Gulro (@musfira_25) ham Android
 GEOFENCE_TOKENS = {
     "xM8uvINfcyixJ8BXBwNuTeXq": "Dilshod Khamraev",  # pilot/sinov uchun
     "aNQSgSVZPXJjnFs0Mfj4EGFh": "Gulmira",
@@ -383,7 +384,10 @@ def _salaried(name, ym):
 
 # Ishdan ketgan xodimlar: shu sanagacha (shu kun ham) hisoblanadi, undan keyingi kunlar uchun
 # Fiksa/Intizom/jarima/eslatma yo'q. Oldingi oylar (to'lanmagan maosh) o'z holicha qoladi.
-LEFT_DATE = {"Nodira": "2026-09-30"}
+LEFT_DATE = {"Nodira": "2026-09-30", "Muhammadyusuf": "2026-11-30"}   # Muhammadyusuf — dekabrda ishlamagan
+# Onlayn ishlashga o'tganlar: {ism: ofisda hisoblangan oxirgi kun}. Keyingi kunlar uchun davomat
+# (dumaloq video), davomat jarimasi va eslatma yo'q; keyingi oylardan Fiksa/Intizom ham yo'q.
+OFFICE_END = {"Hakima": "2026-12-15"}
 
 # CEO tasdiqlagan, lekin dumaloq video/WiFi orqali belgilanmagan kelgan kunlar (bir martalik,
 # idempotent — har serverda faqat YO'Q kunlar yoziladi). Manba: 'ceo'.
@@ -436,13 +440,10 @@ def _backfill_attendance(conn):
 
 
 def _effective_month_end(name, today):
-    """Hisob-kitob tugaydigan kun: bugun yoki (ishdan ketgan bo'lsa) ketgan sana."""
-    ld = LEFT_DATE.get(name)
-    if ld:
-        try:
-            return min(today, datetime.date.fromisoformat(ld))
-        except ValueError:
-            pass
+    """Davomat hisobi tugaydigan kun: bugun yoki (ishdan ketgan / onlaynga o'tgan bo'lsa) o'sha sana."""
+    for ld in (LEFT_DATE.get(name), OFFICE_END.get(name)):
+        if ld:
+            today = min(today, datetime.date.fromisoformat(ld))
     return today
 
 
@@ -450,6 +451,13 @@ def _attendance_roster(today=None):
     """Hozir ishlayotgan (ketmagan) davomat xodimlari — eslatma/ogohlantirishlar uchun."""
     t = (today or uz_today()).isoformat()
     return [n for n in ATTENDANCE_USERS if not (LEFT_DATE.get(n) and LEFT_DATE[n] < t)]
+
+
+def _office_roster(today=None):
+    """Ofisga keladigan xodimlar (onlaynga o'tganlarsiz) — davomat ogohlantirishi va jadvali uchun.
+    Ertangi reja eslatmasi esa _attendance_roster bo'yicha (onlayndagilarga ham)."""
+    t = (today or uz_today()).isoformat()
+    return [n for n in _attendance_roster(today) if not (OFFICE_END.get(n) and OFFICE_END[n] < t)]
 
 
 def _effective_month_start(name, today):
@@ -561,7 +569,7 @@ SALARY = {
     # Intizom yo'q — abetdan keyin keladi (kech qolish jarimasi yo'q, Xonzoda/Shodiya kabi).
     # Ssenarist (2026-11-18): faqat ssenariy yozadi — donasiga 100 000 (SCENARIST_PAY) + Fiksa + Intizom (+ mukammal davomat 500k).
     # 2026-12-12: Stories-maker ham — CEO biriktirgan har «Stories: loyiha» uchun oyiga 1 000 000 so'm (kunlik ulush bilan, kun yopishdagi belgiga qarab).
-    "Hakima": {"title": "Ssenarist", "som": {"Fiksa": 1000000, "Intizom": 500000}, "scenarist": True,
+    "Hakima": {"title": "Ssenarist (onlayn)", "som": {"Fiksa": 1000000, "Intizom": 500000}, "scenarist": True,
                "stories_projects_usd": True},
     "Abdulloh": {"title": "SMM mutaxassis + montajchi", "som": {"Fiksa": 1000000}, "montaj": True},
     "Muhammadyusuf": {"title": "AI kreator + Claude montajchi", "som": {"Fiksa": 500000, "Intizom": 500000},
@@ -906,7 +914,7 @@ TEAM = [
 # Jamoadan ketgan, tizimda MUZLATILGAN xodimlar — login qila olmaydi, hech qanday
 # eslatma/ogohlantirish/vazifa/daromad ularga tegishli bo'lmaydi. Tarixiy ma'lumotlari
 # (o'tgan oylardagi to'lovlar, arxiv) o'chirilmaydi — faqat bundan keyingi faollik to'xtaydi.
-FROZEN_USERS = ("Said", "Umida", "Nodira")   # Nodira 2026-10-10: ishdan ketdi (keyingi sotuv menejerga o'tkaziladi)
+FROZEN_USERS = ("Said", "Umida", "Nodira", "Muhammadyusuf")   # Nodira 2026-10-10: ishdan ketdi (keyingi sotuv menejerga o'tkaziladi)
 
 
 def make_salt():
@@ -3124,13 +3132,14 @@ def editor_summary(conn, name, ym=None):
 def api_editors(user):
     conn = get_db()
     _mw, _mp = _montajchi_where()
-    editors = conn.execute("SELECT name, color, title, avatar FROM users WHERE " + _mw + " ORDER BY name", _mp).fetchall()
+    editors = conn.execute("SELECT name, color, title, avatar, active FROM users WHERE " + _mw + " ORDER BY name", _mp).fetchall()
     result = []
     for e in editors:
         s = editor_summary(conn, e["name"])
         s["color"] = e["color"]
         s["title"] = e["title"]
         s["avatar"] = e["avatar"]
+        s["active"] = e["active"]
         result.append(s)
     conn.close()
     return result
@@ -6831,6 +6840,8 @@ def _perfect_attendance_bonus(conn, name, today):
     erta baholab, to'liq bonusni bermasin."""
     if name not in ATTENDANCE_USERS:
         return 0
+    if OFFICE_END.get(name) and OFFICE_END[name][:7] <= today.strftime("%Y-%m"):
+        return 0
     from calendar import monthrange
     last_day = monthrange(today.year, today.month)[1]
     if today.day < last_day:
@@ -6981,7 +6992,10 @@ def compute_salary(conn, name, rate, ym=None):
     close_links = [cl] if isinstance(cl, str) else list(cl)
     is_close = name in DAILY_CLOSE_USERS
     brief_missed = _brief_missing_days(conn, name, today) if name in ATTENDANCE_USERS else []
+    remote = bool(OFFICE_END.get(name)) and OFFICE_END[name][:7] < ym
     for label, som in (cfg.get("som") or {}).items():
+        if remote and label in ("Fiksa", "Intizom"):
+            continue
         amt = int(_fiksa_for(name, ym, som) if label == "Fiksa" else som)
         lbl = label
         kind = "fixed"
@@ -9681,7 +9695,7 @@ def api_leaderboard(user):
                             "AND status IN ('qabul_qilindi','joylandi')", (mo + "%",)),
             "posted": cnt("SELECT COUNT(*) AS n FROM videos WHERE posted_at LIKE ? AND status='joylandi'", (mo + "%",)),
         })
-    attendance = [_attend_month(conn, nm, uz_today()) for nm in _attendance_roster()]
+    attendance = [_attend_month(conn, nm, uz_today()) for nm in _office_roster()]
     attendance.sort(key=lambda x: -x["pct"])
     conn.close()
     return {"month": ym, "montaj": montaj, "scenarists": scen, "operators": ops, "trend": trend,
@@ -10672,7 +10686,7 @@ def api_cron_absence_check():
     already_warned = {r["person"] for r in conn.execute(
         "SELECT person FROM absence_warned WHERE adate=?", (today_iso,)).fetchall()}
     missing = []
-    for p in _attendance_roster():
+    for p in _office_roster():
         if p in checked_in or p in already_warned:
             continue
         if today_iso in _otpusk_dates_set(conn, p, ym):
@@ -11272,11 +11286,12 @@ def _attend_month(conn, name, today):
 def api_attendance(user):
     conn = get_db()
     today = uz_today()
-    res = {"today": today.isoformat(), "limit": ON_TIME_LIMIT, "amAttend": is_attend_user(user)}
-    if is_attend_user(user):
+    am = is_attend_user(user) and user["name"] in _office_roster(today)
+    res = {"today": today.isoformat(), "limit": ON_TIME_LIMIT, "amAttend": am}
+    if am:
         res["me"] = _attend_month(conn, user["name"], today)
     if user["role"] == "ceo":
-        res["overview"] = [_attend_month(conn, nm, today) for nm in _attendance_roster(today)]
+        res["overview"] = [_attend_month(conn, nm, today) for nm in _office_roster(today)]
     conn.close()
     return res
 

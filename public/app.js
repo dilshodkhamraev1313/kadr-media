@@ -4685,9 +4685,10 @@ async function openVideoModal(existing = null) {
   DATA.projects = await api('/api/projects');  // rahbar o'z loyihalari
   if (!DATA.scripts) DATA.scripts = await api('/api/scripts');
   const eds = await api('/api/editors');       // montajchilar (montaj qiluvchi rahbarlar ham, masalan Shodiya)
-  const edNames = (Array.isArray(eds) ? eds : []).map((e) => e.name);
   const editing = !!existing;
   const cur = existing || {};
+  // muzlatilgan (ketgan) montajchiga yangi video biriktirilmaydi
+  const edNames = (Array.isArray(eds) ? eds : []).filter((e) => e.active !== 0 || e.name === cur.editor).map((e) => e.name);
   const vtypes = [['reels', 'Reels'], ['podcast', 'Podcast'], ['youtube', 'YouTube video'], ['ai_video', 'AI video'], ['ai_karusel', 'AI karusel post'], ['claude_reels', 'Claude reels montaj'], ['claude_podcast', 'Claude podcast montaj'], ['oblojka', 'Obloshka']];
   const projOpts = DATA.projects.map((p) => `<option value="${esc(p.name)}" data-client="${esc(p.client)}" ${cur.project === p.name ? 'selected' : ''}>${esc(p.name)} (${esc(p.client)})</option>`).join('');
   const scriptOpts = DATA.scripts.map((s) => `<option value="${s.id}" ${cur.script_id == s.id ? 'selected' : ''}>#${s.id} ${esc(s.title)}</option>`).join('');
