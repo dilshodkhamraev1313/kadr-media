@@ -412,9 +412,9 @@ FIKSA_RESTORE = {
 # Brif (ertangi reja) talabi shu sanagacha (shu kun ham) qo'llanmaydi — yangi xodim tizimni bilmagan davr.
 BRIEF_GRACE_UNTIL = {"Fazliddin": "2026-10-09",
                      "Hakima": "2026-12-12"}   # Hakima: brif 13-dekabrdan majburiy (oldingi kunlar hisobga olinmaydi)
-# Brif (ertangi reja) umuman talab qilinmaydigan xodimlar. Hakima 2026-11-18 dan 2026-12-12 gacha shu ro'yxatda edi,
-# CEO qarori bilan brif unga ham majburiy qilindi (13-dekabrdan; BRIEF_GRACE_UNTIL).
-BRIEF_EXEMPT = ()
+# Brif (ertangi reja) umuman talab qilinmaydigan xodimlar.
+# Hakima: 13–26.12 majburiy edi, 2026-12-26 onlaynga o'tgach olib tashlandi.
+BRIEF_EXEMPT = ("Hakima",)
 
 
 def _backfill_attendance(conn):
